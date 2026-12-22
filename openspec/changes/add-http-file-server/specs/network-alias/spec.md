@@ -1,0 +1,53 @@
+## ADDED Requirements
+
+### Requirement: Configure a human-readable local alias
+
+The application SHALL let the host user configure an optional human-readable host alias that is published as a `.local` name on the local network (for example `quickfiles.local`). The alias SHALL be validated as a single DNS host label: lowercase letters, digits, and hyphens, 1–63 characters, not starting or ending with a hyphen. Invalid aliases MUST be rejected with clear feedback and MUST NOT be advertised.
+
+#### Scenario: Valid alias accepted
+- **GIVEN** the server window is open
+- **WHEN** the user enters `quickfiles` and enables the alias
+- **THEN** the application treats the alias as `quickfiles.local`
+
+#### Scenario: Invalid alias rejected
+- **GIVEN** the server window is open
+- **WHEN** the user enters `my_files` or `-server`
+- **THEN** the application shows validation feedback and does not advertise that alias
+
+#### Scenario: Alias left empty
+- **GIVEN** the user has not configured an alias or has cleared it
+- **WHEN** the server is running
+- **THEN** no alias is advertised and the application continues to present the IP-based URL
+
+### Requirement: Advertise the alias over mDNS while the server runs
+
+When an alias is configured and the server is running, the application SHALL advertise `<alias>.local` on the local network via mDNS/Avahi so clients can resolve it to the host's network address, and SHALL advertise it only while the server is running and the alias is enabled. Stopping the server, disabling the alias, changing the alias, or quitting the application SHALL withdraw the previous advertisement.
+
+#### Scenario: Client resolves the alias
+- **GIVEN** the user configured `quickfiles` and the server is running on port `8080`
+- **WHEN** a client on the same network opens `http://quickfiles.local:8080/`
+- **THEN** the alias resolves to the host and the server responds with the browser file listing
+
+#### Scenario: Stopping the server withdraws the alias
+- **GIVEN** `quickfiles.local` is advertised while the server is running
+- **WHEN** the user stops the server or disables the alias
+- **THEN** the alias is no longer advertised on the network until it is enabled again
+
+#### Scenario: Changing the alias replaces the advertisement
+- **GIVEN** `quickfiles.local` is currently advertised
+- **WHEN** the user changes the alias to `files` while the server is running
+- **THEN** `files.local` is advertised and the previous `quickfiles.local` advertisement is withdrawn
+
+### Requirement: Report alias advertising failures without breaking IP access
+
+If the alias cannot be advertised—because Avahi or mDNS is unavailable on the host or the requested name is already in use on the network—the application SHALL report the failure clearly to the host user. In that case the IP-based access URL SHALL remain available and usable, and the QR code SHALL fall back to the IP-based URL.
+
+#### Scenario: Alias already in use
+- **GIVEN** another device on the local network already advertises `quickfiles.local`
+- **WHEN** the user tries to advertise `quickfiles.local`
+- **THEN** the application reports the conflict and keeps the IP-based URL available and shown in the QR code
+
+#### Scenario: Avahi unavailable
+- **GIVEN** the Avahi daemon is not running on the host
+- **WHEN** the user enables an alias and starts the server
+- **THEN** the application reports that the alias could not be advertised while the server still starts and serves clients through the IP-based URL
