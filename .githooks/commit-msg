@@ -1,0 +1,29 @@
+#!/usr/bin/env sh
+set -eu
+
+message_file="$1"
+subject="$(grep -v '^#' "$message_file" | sed '/^[[:space:]]*$/d' | head -n 1)"
+
+conventional='^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-zA-Z0-9._/-]+\))?!?: .+'
+allowed_extra='^(Merge |Revert "|fixup! |squash! )'
+
+if printf '%s\n' "$subject" | grep -Eq "$conventional"; then
+  exit 0
+fi
+
+if printf '%s\n' "$subject" | grep -Eq "$allowed_extra"; then
+  exit 0
+fi
+
+cat >&2 <<'EOF'
+Commit subject must follow Conventional Commits:
+  <type>(optional scope): <summary>
+
+Examples:
+  feat(helper): stream multipart uploads
+  fix(web-ui): keep long filenames on one line
+  docs: explain local network setup
+EOF
+
+printf 'Subject was: %s\n' "${subject:-<empty>}" >&2
+exit 1

@@ -1,0 +1,14 @@
+{
+  "config": {
+    "default": true,
+    "MD013": false
+  },
+  "globs": ["**/*.md"],
+  "ignores": [
+    "node_modules/**",
+    "build/**",
+    ".agents/**",
+    "openspec/**",
+    ".github/pull_request_template.md"
+  ]
+}

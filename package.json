@@ -1,0 +1,33 @@
+{
+  "name": "quick-file-server",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Share a folder over local HTTP with a native GNOME desktop app and browser UI.",
+  "license": "GPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "engines": {
+    "bun": ">=1.5.0"
+  },
+  "scripts": {
+    "build": "bun run build:helper",
+    "build:helper": "bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper",
+    "test": "bun run test:helper && bun run test:gjs",
+    "test:helper": "bun test tests/helper --pass-with-no-tests",
+    "test:gjs": "gjs -m tests/gjs/run.js",
+    "typecheck": "sh scripts/typecheck.sh",
+    "lint": "bun run lint:code && bun run lint:docs",
+    "lint:code": "biome check .",
+    "lint:docs": "markdownlint-cli2",
+    "format": "biome check --write . && markdownlint-cli2 --fix",
+    "validate:specs": "openspec validate --all --strict",
+    "check": "bun run lint && bun run typecheck && bun run test && bun run validate:specs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
+    "@fission-ai/openspec": "^2.4.2",
+    "@types/bun": "^1.5.0",
+    "markdownlint-cli2": "^0.25.0",
+    "typescript": "^7.1.2"
+  }
+}

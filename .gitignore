@@ -1,0 +1,12 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+build/
+dist/
+coverage/
+
+# Local runtime and test artifacts
+*.log
+*.tmp
+.DS_Store

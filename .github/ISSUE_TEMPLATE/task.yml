@@ -1,0 +1,46 @@
+name: Task
+description: A focused implementation task, usually from an OpenSpec change.
+labels: ["task"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Use this template for a task from an OpenSpec change. Check the current specs and tasks first, and keep the issue small enough for one pull request.
+
+  - type: input
+    id: openspec-change
+    attributes:
+      label: OpenSpec change
+      description: Change name or link, for example add-http-file-server.
+      placeholder: add-http-file-server
+    validations:
+      required: false
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What should be done? Include task IDs from openspec/changes/<change>/tasks.md when applicable.
+      placeholder: Implements tasks 2.1 and 2.4 from add-http-file-server.
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: How will we know this is done? Include tests or checks.
+      placeholder: |
+        - [ ] Behavior described in the task is implemented
+        - [ ] Tests cover the behavior
+        - [ ] `bun run check` passes
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Constraints, dependencies, or related issues.
+    validations:
+      required: false

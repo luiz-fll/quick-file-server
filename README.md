@@ -1,0 +1,65 @@
+# Quick File Server
+
+Quick File Server is a GNOME desktop application for sharing a folder with other devices on the local network over HTTP. The host selects a folder, starts the server, and shows the access URLs, a QR code, and an optional human-readable `.local` alias. Clients only need a web browser to browse, download, and upload files.
+
+> **Status:** early development. The planned behavior is specified in [OpenSpec](openspec/changes/add-http-file-server/proposal.md); application code is not implemented yet.
+
+## Planned capabilities
+
+- Native GNOME desktop app built with GJS, GTK4, and libadwaita.
+- Local HTTP helper that serves a folder chosen by the user and runs only while the app's server session is active.
+- Browser UI for navigating folders, downloading files, and uploading files from phones and desktops without installing anything.
+- Read-only existing content: clients cannot modify or delete existing files, and upload name conflicts are auto-renamed instead of overwriting.
+- QR code for the primary access URL and an optional mDNS `.local` alias published through Avahi.
+- Open access on the local network; authentication is explicitly out of scope for this change.
+
+## Planned stack
+
+| Part | Technology |
+| --- | --- |
+| Desktop UI | GJS, GTK4, libadwaita, GnomeQR |
+| HTTP helper | TypeScript on Bun, compiled to a standalone executable with `bun build --compile` |
+| Browser UI | Server-rendered HTML, CSS, and vanilla JavaScript served by the helper |
+| Network alias | `avahi-publish-address` managed by the desktop app |
+| Specifications | OpenSpec changes and ADRs in [`adr/`](adr/) |
+
+## Repository layout
+
+| Path | Purpose |
+| --- | --- |
+| `src/` | GJS desktop application |
+| `helper/src/` | Bun HTTP helper written in TypeScript |
+| `helper/web/` | Browser client assets |
+| `tests/gjs/` | GJS unit tests |
+| `tests/helper/` | Bun helper tests |
+| `adr/` | Architecture decision records |
+| `openspec/` | Specifications, active changes, and schema files |
+| `docs/` | Development documentation |
+| `scripts/` | Local setup and GitHub configuration helpers |
+| `build/` | Generated build output, ignored by Git |
+
+## Development quick start
+
+Prerequisites on the development host are explained in [docs/development.md](docs/development.md). On Fedora, the main runtime packages are `gjs`, `gtk4`, `libadwaita`, `gnome-desktop4`, and `avahi-tools`; Bun 1.5+ and the GitHub CLI are also required.
+
+```bash
+./scripts/setup-dev.sh
+bun run check
+```
+
+`bun run check` runs linting, type-checking, both test suites, and OpenSpec validation. See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete issue-to-pull-request workflow and the GitHub CLI commands used in this repository.
+
+## Documentation
+
+- [Contributing workflow](CONTRIBUTING.md)
+- [Development setup, tooling, and commands](docs/development.md)
+- [OpenSpec change: add-http-file-server](openspec/changes/add-http-file-server/proposal.md)
+- [Architecture decision records](adr/)
+
+## Security note
+
+Quick File Server is intentionally open to clients on the local network in its initial scope. There is no authentication, so only share folders on networks you trust and stop the server when you are finished.
+
+## License
+
+Quick File Server is licensed under GPL-3.0-or-later. See [LICENSE](LICENSE).

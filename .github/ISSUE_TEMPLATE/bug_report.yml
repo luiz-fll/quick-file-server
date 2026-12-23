@@ -1,0 +1,61 @@
+name: Bug report
+description: Report something that is broken or behaves incorrectly.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug. Remove any passwords, private file names, or other sensitive data before submitting.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the actual behavior and include any error message.
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect to happen?
+      description: Describe the behavior you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: List the steps that trigger the problem.
+      placeholder: |
+        1. Start the app
+        2. Select a folder
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system, GNOME version, GJS version, Bun version, and browser if relevant.
+      placeholder: Fedora 45, GNOME 51, GJS 1.90.2, Bun 1.5.0
+    validations:
+      required: false
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant terminal output or attach screenshots.
+    validations:
+      required: false
+
+  - type: input
+    id: openspec
+    attributes:
+      label: Related OpenSpec change or spec
+      description: Change name or capability if this affects specified behavior.
+    validations:
+      required: false
