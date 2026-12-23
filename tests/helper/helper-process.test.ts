@@ -1,0 +1,330 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parseArgs, validateOptions } from '../../helper/src/index.ts';
+
+const repoRoot = path.resolve(import.meta.dir, '../..');
+const helperEntry = path.join(repoRoot, 'helper/src/index.ts');
+
+const cleanupPaths: string[] = [];
+
+afterEach(() => {
+  while (cleanupPaths.length > 0) {
+    const target = cleanupPaths.pop();
+    if (target !== undefined) {
+      rmSync(target, { recursive: true, force: true });
+    }
+  }
+});
+
+describe('helper argument parsing', () => {
+  test('parses root, port, and web directory arguments', () => {
+    const options = parseArgs(['--root', './shared', '--port', '9000', '--web-dir=./web']);
+
+    expect(options.root).toBe(path.resolve('./shared'));
+    expect(options.port).toBe(9000);
+    expect(options.webDir).toBe(path.resolve('./web'));
+  });
+
+  test('defaults port to 8080', () => {
+    const options = parseArgs(['--root', './shared', '--web-dir', './web']);
+
+    expect(options.port).toBe(8080);
+  });
+
+  test('rejects invalid ports, missing arguments, and unknown flags', () => {
+    for (const invalidPort of ['0', '65536', '80.5', 'abc', '']) {
+      expect(() =>
+        parseArgs(['--root', './shared', '--web-dir', './web', '--port', invalidPort]),
+      ).toThrow();
+    }
+
+    expect(() => parseArgs(['--web-dir', './web'])).toThrow();
+    expect(() => parseArgs(['--root', './shared'])).toThrow();
+    expect(() => parseArgs(['--root', './shared', '--web-dir', './web', '--extra'])).toThrow();
+  });
+
+  test('validates that root and web directories exist and are directories', () => {
+    const workspace = makeWorkspace();
+
+    expect(() =>
+      validateOptions({ root: workspace.rootDir, port: 8080, webDir: workspace.webDir }),
+    ).not.toThrow();
+    expect(() =>
+      validateOptions({
+        root: path.join(workspace.baseDir, 'missing'),
+        port: 8080,
+        webDir: workspace.webDir,
+      }),
+    ).toThrow();
+
+    const rootFile = path.join(workspace.baseDir, 'root-file');
+    writeFileSync(rootFile, 'not a directory');
+    expect(() =>
+      validateOptions({ root: rootFile, port: 8080, webDir: workspace.webDir }),
+    ).toThrow();
+  });
+});
+
+describe('helper process lifecycle', () => {
+  test('reports readiness, serves a basic response, and exits when stdin closes', async () => {
+    const workspace = makeWorkspace();
+    const port = await findFreePort();
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      String(port),
+      '--web-dir',
+      workspace.webDir,
+    ]);
+
+    try {
+      const ready = await readJsonLine(helper.reader);
+      expect(ready.type).toBe('ready');
+      expect(ready.port).toBe(port);
+
+      const response = await fetch(`http://127.0.0.1:${port}/`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toContain('Quick File Server helper is running.');
+
+      helper.proc.stdin.end();
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit when stdin closed',
+      );
+      expect(exitCode).toBe(0);
+
+      const rebound = Bun.serve({
+        hostname: '127.0.0.1',
+        port,
+        fetch: () => new Response('rebound'),
+      });
+      await rebound.stop(true);
+    } finally {
+      await stopHelper(helper);
+    }
+  });
+
+  test('exits cleanly when terminated', async () => {
+    const workspace = makeWorkspace();
+    const port = await findFreePort();
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      String(port),
+      '--web-dir',
+      workspace.webDir,
+    ]);
+
+    try {
+      const ready = await readJsonLine(helper.reader);
+      expect(ready.type).toBe('ready');
+
+      helper.proc.kill('SIGTERM');
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit after SIGTERM',
+      );
+      expect(exitCode).toBe(0);
+
+      const rebound = Bun.serve({
+        hostname: '127.0.0.1',
+        port,
+        fetch: () => new Response('rebound'),
+      });
+      await rebound.stop(true);
+    } finally {
+      await stopHelper(helper);
+    }
+  });
+
+  test('reports invalid arguments as JSON and exits non-zero', async () => {
+    const workspace = makeWorkspace();
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      '0',
+      '--web-dir',
+      workspace.webDir,
+    ]);
+
+    try {
+      const error = await readJsonLine(helper.reader);
+      expect(error.type).toBe('error');
+      expect(error.code).toBe('invalid-arguments');
+      expect(typeof error.message).toBe('string');
+
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit after invalid arguments',
+      );
+      expect(exitCode).toBe(1);
+    } finally {
+      await stopHelper(helper);
+    }
+  });
+
+  test('reports a port binding failure as JSON and exits non-zero', async () => {
+    const workspace = makeWorkspace();
+    const blocker = Bun.serve({
+      hostname: '0.0.0.0',
+      port: 0,
+      fetch: () => new Response('busy'),
+    });
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      String(blocker.port),
+      '--web-dir',
+      workspace.webDir,
+    ]);
+
+    try {
+      const error = await readJsonLine(helper.reader);
+      expect(error.type).toBe('error');
+      expect(error.code).toBe('port-in-use');
+      expect(typeof error.message).toBe('string');
+      expect(String(error.message)).toContain(String(blocker.port));
+
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit after bind failure',
+      );
+      expect(exitCode).toBe(1);
+    } finally {
+      await stopHelper(helper);
+      await blocker.stop(true);
+    }
+  });
+});
+
+function makeWorkspace(): { baseDir: string; rootDir: string; webDir: string } {
+  const baseDir = mkdtempSync(path.join(tmpdir(), 'quick-file-server-helper-'));
+  cleanupPaths.push(baseDir);
+  const rootDir = path.join(baseDir, 'shared');
+  const webDir = path.join(baseDir, 'web');
+  mkdirSync(rootDir);
+  mkdirSync(webDir);
+  return { baseDir, rootDir, webDir };
+}
+
+function startHelper(args: string[]) {
+  const executable = process.env.HELPER_BIN?.trim();
+  const command = executable ? [executable] : [process.execPath, helperEntry];
+  const proc = Bun.spawn([...command, ...args], {
+    cwd: repoRoot,
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  return { proc, reader: createLineReader(proc.stdout) };
+}
+
+async function stopHelper(helper: ReturnType<typeof startHelper>): Promise<void> {
+  if (helper.proc.exitCode === null) {
+    helper.proc.kill('SIGTERM');
+    await withTimeout(helper.proc.exited, 3000, 'Helper did not terminate during cleanup').catch(
+      () => {
+        helper.proc.kill('SIGKILL');
+        return helper.proc.exited;
+      },
+    );
+  }
+}
+
+function createLineReader(stream: ReadableStream<Uint8Array>) {
+  const reader = stream.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+
+  return {
+    async nextLine(): Promise<string> {
+      for (;;) {
+        const newlineIndex = buffer.indexOf('\n');
+        if (newlineIndex !== -1) {
+          const line = buffer.slice(0, newlineIndex);
+          buffer = buffer.slice(newlineIndex + 1);
+          return line;
+        }
+
+        const { done, value } = await reader.read();
+        if (done) {
+          if (buffer.length > 0) {
+            const line = buffer;
+            buffer = '';
+            return line;
+          }
+          throw new Error('Helper stdout closed before a complete line was received');
+        }
+        buffer += decoder.decode(value, { stream: true });
+      }
+    },
+  };
+}
+
+async function readJsonLine(
+  reader: ReturnType<typeof createLineReader>,
+): Promise<Record<string, unknown>> {
+  const line = await withTimeout(reader.nextLine(), 3000, 'Timed out waiting for helper output');
+  const parsed: unknown = JSON.parse(line);
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error(`Expected JSON object from helper, got: ${line}`);
+  }
+  return parsed as Record<string, unknown>;
+}
+
+async function findFreePort(): Promise<number> {
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    fetch: () => new Response('reserved'),
+  });
+  const port = server.port;
+  if (port === undefined) {
+    await server.stop(true);
+    throw new Error('Test server did not bind a TCP port');
+  }
+  await server.stop(true);
+  return port;
+}
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(new Error(message));
+    }, timeoutMs);
+
+    promise.then(
+      (value) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error: unknown) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}

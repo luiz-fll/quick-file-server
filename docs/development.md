@@ -73,7 +73,7 @@ All commands run from the repository root.
 | `bun run build:helper` | Compiles `helper/src/index.ts` to `build/quick-file-server-helper` |
 | `bun run validate:specs` | Runs `openspec validate --all --strict` |
 
-The helper source does not exist yet while the OpenSpec change is being implemented. Until it does, `test:helper` passes with no tests, `typecheck` skips with a message, and CI skips the helper build step. Once `helper/src/index.ts` exists, the build step activates automatically.
+The helper is implemented incrementally under the active OpenSpec change, and the scripts are already wired for the final layout. New TypeScript sources and tests under `helper/src/` and `tests/helper/` are picked up automatically by type-checking and test commands, and the build step activates when `helper/src/index.ts` exists.
 
 ## Project layout
 
@@ -105,7 +105,12 @@ test('placeholder example', () => {
 });
 ```
 
-Run them with `bun run test:helper`.
+Run them with `bun run test:helper`. The helper process tests launch the TypeScript source through Bun by default; to verify the compiled executable instead, set `HELPER_BIN`:
+
+```bash
+bun run build:helper
+HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper
+```
 
 ### GJS tests
 
