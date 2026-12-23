@@ -1,8 +1,8 @@
 ## 1. Project scaffolding and Bun helper build
 
-- [ ] 1.1 Install the Bun toolchain on the development host, verify `bun --version`, add a build script that runs `bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper`, and add `build/` to `.gitignore`
-- [ ] 1.2 Create the project layout (`src/`, `helper/src/`, `helper/web/`, `tests/`) and implement `helper/src/index.ts` argument parsing (`--root`, `--port`, `--web-dir`), JSON-line readiness/error output, graceful shutdown, and the stdin-EOF watchdog so the helper cannot outlive the UI
-- [ ] 1.3 Verify the compiled helper executable starts, reports readiness on stdout, serves a basic response, and exits when stdin closes or it is terminated
+- [x] 1.1 Install the Bun toolchain on the development host, verify `bun --version`, add a build script that runs `bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper`, and add `build/` to `.gitignore`
+- [x] 1.2 Create the project layout (`src/`, `helper/src/`, `helper/web/`, `tests/`) and implement `helper/src/index.ts` argument parsing (`--root`, `--port`, `--web-dir`), JSON-line readiness/error output, graceful shutdown, and the stdin-EOF watchdog so the helper cannot outlive the UI
+- [x] 1.3 Verify the compiled helper executable starts, reports readiness on stdout, serves a basic response, and exits when stdin closes or it is terminated
 
 ## 2. Helper filesystem confinement and HTTP routing
 
