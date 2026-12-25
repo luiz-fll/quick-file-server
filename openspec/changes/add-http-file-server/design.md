@@ -12,7 +12,7 @@ Confirmed constraints from the user:
 - No authentication in this change; access is open to the local network.
 - Human-readable alias is in scope, implemented through mDNS/Avahi `.local` names.
 
-Environment verified on the development host: GJS 1.90.2, GTK 4.24.2, libadwaita 1.10.0, `GnomeQR`/`GnomeQRGtk` 4.0 typelibs, and Avahi (`avahi-daemon` active, `avahi-publish-address` available; no Avahi GObject typelib). Bun is not installed on the current development host; implementation will install Bun to build and test the helper, while the compiled helper executable does not require Bun on the target host.
+Environment verified on the development host: GJS 1.90.2, GTK 4.24.2, libadwaita 1.10.0, `GnomeQR`/`GnomeQRGtk` 4.0 typelibs, Avahi (`avahi-daemon` active, `avahi-publish-address` available; no Avahi GObject typelib), and Bun 1.5.0. The compiled helper executable does not require Bun on the target host.
 
 ## Goals / Non-Goals
 
@@ -39,7 +39,7 @@ Environment verified on the development host: GJS 1.90.2, GTK 4.24.2, libadwaita
 
 ### Runtime, UI, and process model
 
-Use GJS ES modules with GTK4 and libadwaita for the desktop UI, and a bundled local HTTP helper process written in TypeScript for Bun and compiled with `bun build --compile` into a standalone executable. The GJS UI process owns the window, settings, URL display, QR code, and Avahi alias subprocess; it spawns the compiled helper via `Gio.Subprocess` when the server starts and terminates it when the server stops or the application quits. The helper needs no npm packages or Bun runtime on the target host; the Bun toolchain is a build-time and test-time dependency only. The browser assets are static files shipped in the repository and served by the helper.
+Use GJS ES modules with GTK4 and libadwaita for the desktop UI, and a bundled local HTTP helper process written in TypeScript for Bun and compiled with `bun build --compile` into a standalone executable. The GJS UI process owns the window, settings, URL display, QR code, and Avahi alias subprocess; it spawns the compiled helper via `Gio.Subprocess` when the server starts and terminates it when the server stops or the application quits. The helper needs no npm packages or Bun runtime on the target host; the Bun toolchain and web build toolchain are build-time and test-time dependencies only. The browser UI is a React/Vite application built into static bundled assets under `helper/web/dist/` and served by the helper; there are no CDN or external network dependencies at runtime.
 
 Alternatives considered: embedded libsoup 3 `Soup.Server` in the GJS process (rejected after reviewing multipart/streaming concerns), Python 3 stdlib helper (rejected in favor of Bun JavaScript), Bun + Elysia / Elysia 2 beta / `@elysia/static` (evaluated in detail and rejected for large-file streaming: Elysia's multipart parser still buffers via `request.formData()`, `@elysia/static` caches static-folder listings and is unsuitable for a dynamic user-selected folder, and Elysia 1.4.23+ had a `Bun.file` Range regression; with a custom parser Elysia still adds framework overhead over raw `Bun.serve`), Rust/Python GTK4 desktop apps (user rejected), Go/Node server with a web control panel (not GNOME-native), external system HTTP server process (not bundled or controlled tightly enough).
 
@@ -52,15 +52,15 @@ Application structure:
 - `src/alias.js` — Avahi alias validation and advertisement lifecycle.
 - `src/qr.js` — QR generation and GTK widget integration.
 - `helper/src/index.ts` — helper entry point, argument parsing, `Bun.serve` startup, readiness/error JSON-line protocol, stdin-EOF watchdog.
-- `helper/src/http-app.ts` — request routing, directory listing rendering, downloads, method enforcement.
+- `helper/src/http-app.ts` — request routing, SPA shell and JSON directory listing responses, downloads, method enforcement.
 - `helper/src/fs-access.ts` — path resolution/confinement, hidden-file rules, file metadata.
 - `helper/src/uploads.ts` — filename sanitization, conflict auto-rename, temp cleanup.
 - `helper/src/multipart.ts` — streaming multipart/form-data boundary parser over `ReadableStream`.
-- `helper/web/` — responsive HTML template, CSS, and vanilla JS for the browser client.
+- `helper/web/` — React 19 + Vite + TypeScript browser SPA source, Adwaita-themed with `@gjsify/adwaita-web`, built as static assets into `helper/web/dist/`.
 - `build/` — compiled helper executable output (generated, not committed).
 - `tests/` — GJS unit tests for UI-side logic and Bun helper unit/integration tests.
 
-The helper process is launched with the shared folder, port, and web-assets directory as arguments, binds the listening socket with `Bun.serve`, and reports readiness or bind errors as JSON lines on stdout. It exits when its stdin reaches EOF or when the UI terminates it, preventing orphaned servers. The UI only marks the server running after readiness is received and shows errors when the helper exits or fails to start. A build script runs `bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper` (using the host's target architecture by default and allowing an explicit Bun target flag for other Linux architectures).
+The helper process is launched with the shared folder, port, and web-assets directory as arguments, binds the listening socket with `Bun.serve`, and reports readiness or bind errors as JSON lines on stdout. It exits when its stdin reaches EOF or when the UI terminates it, preventing orphaned servers. The UI only marks the server running after readiness is received and shows errors when the helper exits or fails to start. A build script runs the Vite production build for `helper/web/` into `helper/web/dist/` and runs `bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper` (using the host's target architecture by default and allowing an explicit Bun target flag for other Linux architectures).
 
 ### HTTP server: Bun helper using `Bun.serve`
 
@@ -68,13 +68,13 @@ Use a Bun helper with zero npm dependencies, built on `Bun.serve`, streaming `Re
 
 Request routing is method- and path-based:
 
-- `GET`/`HEAD` on a directory path (or `/`): render the directory listing.
+- `GET`/`HEAD` on a directory path (or `/`): serve the browser SPA shell HTML by default, or a JSON directory listing payload (`path`, `segments`, and `entries` with name/kind/size/path) when the request's `Accept` header asks for `application/json`.
 - `GET`/`HEAD` on a file path: stream file contents as an attachment.
 - `POST` on a directory path with `multipart/form-data`: accept uploads into that directory and return a JSON result describing saved names, which the browser UI uses to report auto-renamed names and refresh the listing.
 - Any other method (`PUT`, `DELETE`, `PATCH`, `MOVE`, etc.) is rejected with `405 Method Not Allowed`. There are no endpoints that modify or delete existing entries.
-- Static browser assets are served from a reserved path prefix mapped to `helper/web/`, not from the shared folder.
+- Static browser assets are served from a reserved path prefix (`/_assets/`) mapped to `helper/web/` (the Vite output directory, `helper/web/dist/` in production), not from the shared folder.
 
-Directory listings are rendered server-side as HTML; a small vanilla JS enhancement handles upload progress and result feedback. Paths are decoded once and validated before filesystem access. `Bun.serve` handles requests concurrently so a large upload or download does not block browsing by other clients, with shared upload/rename operations protected against races by filesystem-exclusive operations.
+The browser app is a client-side React SPA that fetches directory data from the same validated directory URLs using `Accept: application/json`; the helper still validates and confines every URL before returning data, keeping all filesystem access server-side. Paths are decoded once and validated before filesystem access. `Bun.serve` handles requests concurrently so a large upload or download does not block browsing by other clients, with shared upload/rename operations protected against races by filesystem-exclusive operations.
 
 ### Request confinement and read-only semantics
 
@@ -88,9 +88,13 @@ Alternatives considered: in-memory upload buffering (memory risk for large files
 
 The Bun helper streams file downloads from disk handles/`Bun.file` chunks into a streaming `Response` with bounded memory (native `Bun.file` sendfile/zero-copy where Bun supports it), and parses multipart uploads incrementally from the request `ReadableStream` into hidden temporary files, so memory use stays bounded regardless of file size. Because the built-in form-data APIs buffer whole bodies, the helper includes its own boundary-based streaming multipart parser in `helper/src/multipart.ts` with tests for boundary edge cases, malformed input, and truncated uploads. If parsing or writing fails or the client disconnects, the helper closes and deletes partial temp files and reports an error when possible.
 
-### Browser UI: server-rendered, no external assets
+### Browser UI: React + Vite + Adwaita web components, no external assets
 
-The browser UI is responsive HTML/CSS/JS served from the host with no CDN or external network dependency, so it works on isolated local networks. The root view lists directories and files with breadcrumb/parent navigation, a file picker, and an upload button. Upload uses `FormData`/`fetch` (with progress reporting where practical) and displays the server's final saved names; on failure it displays an error without pretending success. The page adapts to phone-width viewports.
+The browser UI is a React 19 + Vite + TypeScript single-page application in `helper/web/` using `@gjsify/adwaita-web` for Adwaita design tokens, utility classes, and web components, keeping visual cohesion with the GNOME desktop app. Vite builds bundled static assets into `helper/web/dist/` with a `/_assets/` base path, and the helper serves that directory; no CDN or external network dependency exists, so the UI works on isolated local networks. The theme follows the browser's `prefers-color-scheme` (light/dark) with the default Adwaita blue accent; synchronizing the GNOME desktop accent/color scheme to the browser is deferred to desktop integration (task 5.1).
+
+The root view lists directories and files with breadcrumb/parent navigation, multiple-file picker, saved-name feedback, and an upload button. Upload uses `FormData`/`fetch` and displays the server's final saved names (including auto-renamed names); on failure it displays an error without pretending success and refreshes the listing after success. The page adapts to phone-width viewports without horizontal scrolling. Because `adwaita-web`'s slotted composite elements move light-DOM children into internal slots, React-managed dynamic lists use plain React containers with Adwaita classes/tokens and attribute-only Adwaita elements rather than React-managed slotted children.
+
+Alternatives considered: hand-written Adwaita CSS with vanilla JS (no build step, rejected by user for cohesion/maintainability with component library), `@gjsify/adwaita-web` vanilla custom elements without React (rejected in favor of React for UI state), ADWaveCSS (CSS-only, not the selected library), other front-end frameworks (not evaluated as primary choice after user selected React + Vite + adwaita-web).
 
 ### Network address discovery and displayed URLs
 
@@ -116,7 +120,7 @@ Dotfiles are hidden and unservable by default (protects `.git`, `.env`, and temp
 
 ### Error handling and testing
 
-Each failure mode (missing folder, port in use, invalid port/alias, helper start/bind failure, Avahi unavailable/collision, upload write failure, traversal/symlink attempts) produces an explicit user-visible or HTTP-level error, never a silent success. Bun helper tests use `bun test` and real local HTTP requests against a temporary shared folder for listing, downloading, upload conflict/concurrency, method rejection, traversal/symlink confinement, multipart edge cases, and cleanup behaviors. GJS-side unit tests cover alias/port/URL validation, URL construction, and helper process lifecycle/IPC parsing; alias advertisement is tested with a controlled fake/stubbed publisher and documented for manual verification against a real Avahi daemon.
+Each failure mode (missing folder, port in use, invalid port/alias, helper start/bind failure, Avahi unavailable/collision, upload write failure, traversal/symlink attempts) produces an explicit user-visible or HTTP-level error, never a silent success. Bun helper tests use `bun test` and real local HTTP requests against a temporary shared folder for JSON listing and SPA shell serving, downloading, upload conflict/concurrency, method rejection, traversal/symlink confinement, multipart edge cases, and cleanup behaviors. Browser UI flows are verified against a running helper with headless Chromium, and the Vite web build is part of the checked build. GJS-side unit tests cover alias/port/URL validation, URL construction, and helper process lifecycle/IPC parsing; alias advertisement is tested with a controlled fake/stubbed publisher and documented for manual verification against a real Avahi daemon.
 
 ## Risks / Trade-offs
 
@@ -127,6 +131,8 @@ Each failure mode (missing folder, port in use, invalid port/alias, helper start
 - **Helper process lifecycle or IPC failure** -> Readiness handshake before showing running, stdin-EOF/parent-death watchdog to avoid orphans, terminate on stop/quit, and surface helper stderr/exit errors in the UI.
 - **Custom multipart parser bugs** -> Boundary-based parser with focused unit and integration tests for malformed, truncated, and oversized-boundary inputs; cleanup verified on disconnect/write failure.
 - **Bun build toolchain absent on the development host** -> Install Bun for building/testing the helper and add a build script/check that produces `build/quick-file-server-helper`; the compiled helper has no Bun runtime dependency on the target host.
+- **Browser UI bundle size and toolchain complexity** -> React + Vite + `@gjsify/adwaita-web` adds build-time dependencies and a production bundle of roughly 1.5 MB minified (~350 KB gzipped) because `adwaita-web` registers its component set and injects its stylesheet. Accepted for Adwaita cohesion and maintainable component UI; assets stay local with no CDN, Vite build is verified in `bun run check`, and the helper executable remains dependency-free.
+- **Light-DOM custom-element slot mutation under React** -> `adwaita-web` composites can move/replace light-DOM children, which conflicts with React reconciliation. Keep dynamic React lists in plain React containers and use attribute-only Adwaita elements/classes/tokens for them.
 - **Alias conflicts or Avahi failures** -> Detect subprocess failure/collision, report clearly, keep IP URL and QR fallback working.
 - **QR library availability on other GNOME installs** -> Treat GnomeQR as a documented runtime dependency; show an error in QR area if missing, keeping the URL usable.
 - **Multi-interface hosts** -> Show all reachable URLs, but Avahi alias publishes the primary address only in this version; document and revisit with Avahi D-Bus if needed.
@@ -134,8 +140,8 @@ Each failure mode (missing folder, port in use, invalid port/alias, helper start
 
 ## Migration Plan
 
-Greenfield change: no existing data or behavior to migrate. Implementation adds the application, the Bun helper source, a build step producing the compiled helper executable, and tests; rollback is removal of the new files and the change remains only as archived/abandoned OpenSpec artifacts. No schema or on-disk data format migration is required. Uploaded files land directly in user-selected folders, and temp artifacts are hidden dotfiles cleaned up on failure.
+Greenfield change: no existing data or behavior to migrate. Implementation adds the application, the Bun helper source, a Vite browser UI build producing static assets under `helper/web/dist/`, a build step producing the compiled helper executable, and tests; rollback is removal of the new files and the change remains only as archived/abandoned OpenSpec artifacts. No schema or on-disk data format migration is required. Uploaded files land directly in user-selected folders, and temp artifacts are hidden dotfiles cleaned up on failure.
 
 ## Open Questions
 
-- None blocking for implementation. No in-force ADRs existed under `<repo>/adr/` before this change; durable decisions from this design are recorded as ADRs 0001–0004 (GJS/GTK4 UI stack, compiled Bun helper HTTP server process, read-only auto-rename file access model, Avahi CLI alias publishing) in the ADR artifact step.
+- None blocking for implementation. No in-force ADRs existed under `<repo>/adr/` before this change; durable decisions from this design are recorded as ADRs 0001–0005 (GJS/GTK4 UI stack, compiled Bun helper HTTP server process, read-only auto-rename file access model, Avahi CLI alias publishing, and React/Vite/`@gjsify/adwaita-web` browser UI stack).

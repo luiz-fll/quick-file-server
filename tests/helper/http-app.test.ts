@@ -1,19 +1,22 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import {
   cleanupTestResources,
+  type DirectoryListingPayload,
+  fetchDirectoryListing,
   makeTestWorkspace,
   rawHttpRequest,
   startTestServer,
+  TEST_SHELL_HTML,
 } from './http-test-support.ts';
 
 afterEach(async () => {
   await cleanupTestResources();
 });
 
-describe('directory listing rendering', () => {
-  test('root lists folders and files, omits hidden entries, and has no parent link', async () => {
+describe('directory listing data and SPA shell', () => {
+  test('root listing returns folders, files, encoded paths, and omits hidden entries', async () => {
     const workspace = makeTestWorkspace();
     mkdirSync(path.join(workspace.rootDir, 'Documents'));
     writeFileSync(path.join(workspace.rootDir, 'Documents', 'notes.txt'), 'notes');
@@ -22,35 +25,66 @@ describe('directory listing rendering', () => {
     writeFileSync(path.join(workspace.rootDir, 'relatório final 2026.pdf'), 'pdf');
 
     const { baseUrl } = startTestServer(workspace);
-    const response = await fetch(`${baseUrl}/`);
-    const html = await response.text();
+    const response = await fetch(`${baseUrl}/`, {
+      headers: { accept: 'application/json' },
+    });
+    const listing = (await response.json()) as DirectoryListingPayload;
 
     expect(response.status).toBe(200);
-    expect(response.headers.get('content-type')).toContain('text/html');
-    expect(html).toContain('<!DOCTYPE html>');
-
-    expect(html).toContain('href="/Documents/"');
-    expect(html).toContain('Documents/');
-    expect(html).toContain('href="/photo.jpg"');
-    expect(html).toContain('download="photo.jpg"');
-    expect(html).toContain('href="/relat%C3%B3rio%20final%202026.pdf"');
-
-    expect(html).not.toContain('.env');
-    expect(html).not.toContain('SECRET=1');
-    expect(html).not.toContain('parent-link');
-    expect(html).not.toContain('Parent directory');
-    expect(html).not.toContain('Delete');
-    expect(html).not.toContain('Rename');
-
-    expect(html).toContain('method="post"');
-    expect(html).toContain('enctype="multipart/form-data"');
-    expect(html).toContain('type="file"');
-    expect(html).toContain('name="files"');
-    expect(html).toContain('Upload');
-    expect(html).toContain('/_assets/app.css');
+    expect(response.headers.get('content-type')).toContain('application/json');
+    expect(response.headers.get('cache-control')).toBe('no-store');
+    expect(listing).toEqual({
+      path: '/',
+      segments: [],
+      entries: [
+        { name: 'Documents', kind: 'directory', size: 0, path: '/Documents/' },
+        { name: 'photo.jpg', kind: 'file', size: 5, path: '/photo.jpg' },
+        {
+          name: 'relatório final 2026.pdf',
+          kind: 'file',
+          size: 3,
+          path: '/relat%C3%B3rio%20final%202026.pdf',
+        },
+      ],
+    });
+    expect(JSON.stringify(listing)).not.toContain('.env');
+    expect(JSON.stringify(listing)).not.toContain('SECRET=1');
   });
 
-  test('renders subfolder navigation with breadcrumb and parent links', async () => {
+  test('serves the SPA shell for directory GET and HEAD requests', async () => {
+    const workspace = makeTestWorkspace();
+    mkdirSync(path.join(workspace.rootDir, 'Documents'));
+    const { baseUrl } = startTestServer(workspace);
+
+    for (const target of ['/', '/Documents/', '/Documents']) {
+      const response = await fetch(`${baseUrl}${target}`);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('text/html');
+      expect(response.headers.get('cache-control')).toBe('no-store');
+      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+      expect(await response.text()).toBe(TEST_SHELL_HTML);
+
+      const head = await fetch(`${baseUrl}${target}`, { method: 'HEAD' });
+      expect(head.status).toBe(200);
+      expect(head.headers.get('content-type')).toContain('text/html');
+      expect(head.headers.get('content-length')).toBe(
+        String(new TextEncoder().encode(TEST_SHELL_HTML).byteLength),
+      );
+      expect(await head.text()).toBe('');
+    }
+  });
+
+  test('returns a clear 500 error when the SPA shell is missing', async () => {
+    const workspace = makeTestWorkspace();
+    rmSync(path.join(workspace.webDir, 'index.html'));
+    const { baseUrl } = startTestServer(workspace);
+
+    const response = await fetch(`${baseUrl}/`);
+    expect(response.status).toBe(500);
+    expect(await response.text()).toContain('missing-web-ui');
+  });
+
+  test('returns subfolder listing data with segments and entry paths', async () => {
     const workspace = makeTestWorkspace();
     mkdirSync(path.join(workspace.rootDir, 'Documents'));
     writeFileSync(path.join(workspace.rootDir, 'Documents', 'notes.txt'), 'notes');
@@ -58,57 +92,64 @@ describe('directory listing rendering', () => {
     writeFileSync(path.join(workspace.rootDir, 'Documents', 'Nested', 'deep.txt'), 'deep');
 
     const { baseUrl } = startTestServer(workspace);
-    const documents = await fetch(`${baseUrl}/Documents/`);
-    const documentsHtml = await documents.text();
+    const documents = await fetchDirectoryListing(baseUrl, '/Documents/');
+    expect(documents).toEqual({
+      path: '/Documents/',
+      segments: ['Documents'],
+      entries: [
+        { name: 'Nested', kind: 'directory', size: 0, path: '/Documents/Nested/' },
+        { name: 'notes.txt', kind: 'file', size: 5, path: '/Documents/notes.txt' },
+      ],
+    });
 
-    expect(documents.status).toBe(200);
-    expect(documentsHtml).toContain('href="/Documents/notes.txt"');
-    expect(documentsHtml).toContain('href="/Documents/Nested/"');
-    expect(documentsHtml).toContain('class="parent-link"');
-    expect(documentsHtml).toContain('Parent directory');
-    expect(documentsHtml).toContain('<a href="/">Shared</a>');
-    expect(documentsHtml).toContain('<li aria-current="page">Documents</li>');
+    const withoutSlash = await fetchDirectoryListing(baseUrl, '/Documents');
+    expect(withoutSlash).toEqual(documents);
 
-    const withoutSlash = await fetch(`${baseUrl}/Documents`);
-    expect(withoutSlash.status).toBe(200);
-    expect(await withoutSlash.text()).toContain('notes.txt');
+    const nested = await fetchDirectoryListing(baseUrl, '/Documents/Nested/');
+    expect(nested).toEqual({
+      path: '/Documents/Nested/',
+      segments: ['Documents', 'Nested'],
+      entries: [{ name: 'deep.txt', kind: 'file', size: 4, path: '/Documents/Nested/deep.txt' }],
+    });
 
-    const nested = await fetch(`${baseUrl}/Documents/Nested/`);
-    const nestedHtml = await nested.text();
-    expect(nested.status).toBe(200);
-    expect(nestedHtml).toContain('deep.txt');
-    expect(nestedHtml).toContain('href="/Documents/"');
-    expect(nestedHtml).toContain('<a href="/Documents/">Documents</a>');
-
-    const root = await fetch(`${baseUrl}/`);
-    expect(await root.text()).toContain('href="/Documents/"');
+    const root = await fetchDirectoryListing(baseUrl, '/');
+    expect(root.entries.map((entry) => entry.path)).toContain('/Documents/');
   });
 
-  test('renders an empty-directory state while keeping navigation back', async () => {
+  test('returns an empty listing and still serves the shell for an empty directory', async () => {
     const workspace = makeTestWorkspace();
     mkdirSync(path.join(workspace.rootDir, 'Empty'));
 
     const { baseUrl } = startTestServer(workspace);
-    const response = await fetch(`${baseUrl}/Empty/`);
-    const html = await response.text();
+    const listing = await fetchDirectoryListing(baseUrl, '/Empty/');
+    expect(listing).toEqual({
+      path: '/Empty/',
+      segments: ['Empty'],
+      entries: [],
+    });
 
+    const response = await fetch(`${baseUrl}/Empty/`);
     expect(response.status).toBe(200);
-    expect(html).toContain('This directory is empty.');
-    expect(html).toContain('class="parent-link"');
-    expect(html).toContain('href="/"');
-    expect(html).toContain('Upload');
+    expect(await response.text()).toBe(TEST_SHELL_HTML);
   });
 
-  test('escapes HTML and URL components in entry names', async () => {
+  test('encodes special-character entry names in JSON paths and downloads them', async () => {
     const workspace = makeTestWorkspace();
     writeFileSync(path.join(workspace.rootDir, 'a&b "<tag>".txt'), 'content');
 
     const { baseUrl } = startTestServer(workspace);
-    const html = await (await fetch(`${baseUrl}/`)).text();
+    const listing = await fetchDirectoryListing(baseUrl, '/');
+    expect(listing.entries).toEqual([
+      {
+        name: 'a&b "<tag>".txt',
+        kind: 'file',
+        size: 7,
+        path: '/a%26b%20%22%3Ctag%3E%22.txt',
+      },
+    ]);
 
-    expect(html).not.toContain('<tag>');
-    expect(html).toContain('a&amp;b &quot;&lt;tag&gt;&quot;.txt');
-    expect(html).toContain('href="/a%26b%20%22%3Ctag%3E%22.txt"');
+    const shell = await (await fetch(`${baseUrl}/`)).text();
+    expect(shell).not.toContain('<tag>');
 
     const downloaded = await fetch(`${baseUrl}/a%26b%20%22%3Ctag%3E%22.txt`);
     expect(downloaded.status).toBe(200);

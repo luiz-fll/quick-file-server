@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -25,6 +25,22 @@ export interface RawHttpResponse {
   raw: string;
 }
 
+export interface DirectoryListingEntry {
+  name: string;
+  kind: 'directory' | 'file';
+  size: number;
+  path: string;
+}
+
+export interface DirectoryListingPayload {
+  path: string;
+  segments: string[];
+  entries: DirectoryListingEntry[];
+}
+
+export const TEST_SHELL_HTML =
+  '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Test UI Shell</title></head><body class="adw-root"><div id="root"></div></body></html>';
+
 const cleanupPaths: string[] = [];
 const servers: Bun.Server<undefined>[] = [];
 
@@ -38,8 +54,22 @@ export function makeTestWorkspace(): TestWorkspace {
   mkdirSync(rootDir);
   mkdirSync(webDir);
   mkdirSync(outsideDir);
+  writeFileSync(path.join(webDir, 'index.html'), TEST_SHELL_HTML);
 
   return { baseDir, rootDir, webDir, outsideDir };
+}
+
+export async function fetchDirectoryListing(
+  baseUrl: string,
+  target: string,
+): Promise<DirectoryListingPayload> {
+  const response = await fetch(`${baseUrl}${target}`, {
+    headers: { accept: 'application/json' },
+  });
+  if (!response.ok) {
+    throw new Error(`Expected directory listing for ${target}, got HTTP ${response.status}`);
+  }
+  return (await response.json()) as DirectoryListingPayload;
 }
 
 export function startTestServer(workspace: TestWorkspace): TestServer {

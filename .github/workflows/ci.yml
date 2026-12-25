@@ -66,6 +66,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Build browser UI
+        run: bun run build:web
+
       - name: Run helper tests
         run: bun run test:helper
 

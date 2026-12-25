@@ -10,6 +10,7 @@ import {
 import path from 'node:path';
 import {
   cleanupTestResources,
+  fetchDirectoryListing,
   makeTestWorkspace,
   rawHttpRequest,
   startTestServer,
@@ -56,12 +57,10 @@ describe('HTTP path confinement', () => {
       expect(response.body).not.toContain('root:');
     }
 
-    const listing = await fetch(`${baseUrl}/`);
-    expect(listing.status).toBe(200);
-    const listingHtml = await listing.text();
-    expect(listingHtml).not.toContain('.env');
-    expect(listingHtml).not.toContain('ENV_SECRET_TOKEN');
-    expect(listingHtml).toContain('photo.jpg');
+    const listing = await fetchDirectoryListing(baseUrl, '/');
+    expect(listing.entries.map((entry) => entry.name)).toContain('photo.jpg');
+    expect(JSON.stringify(listing)).not.toContain('.env');
+    expect(JSON.stringify(listing)).not.toContain('ENV_SECRET_TOKEN');
 
     for (const hiddenPath of ['/.env', '/%2eenv', '/Documents/.hidden']) {
       const response = await rawHttpRequest(port, 'GET', hiddenPath);
@@ -106,11 +105,13 @@ describe('HTTP path confinement', () => {
       expect(passwd.body).not.toContain('root:');
     }
 
-    const listingHtml = await (await fetch(`${baseUrl}/`)).text();
-    expect(listingHtml).not.toContain('escape-file');
-    expect(listingHtml).not.toContain('escape-dir');
-    expect(listingHtml).not.toContain('passwd-link');
-    expect(listingHtml).not.toContain(OUTSIDE_TOKEN);
+    const listing = await fetchDirectoryListing(baseUrl, '/');
+    const listingJson = JSON.stringify(listing);
+    expect(listingJson).not.toContain('escape-file');
+    expect(listingJson).not.toContain('escape-dir');
+    expect(listingJson).not.toContain('passwd-link');
+    expect(listingJson).not.toContain(OUTSIDE_TOKEN);
+    expect(listing.entries.map((entry) => entry.name)).toContain('photo.jpg');
 
     const inside = await fetch(`${baseUrl}/inside-link/notes.txt`);
     expect(inside.status).toBe(200);

@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { cleanupTestResources, makeTestWorkspace, startTestServer } from './http-test-support.ts';
+import {
+  cleanupTestResources,
+  fetchDirectoryListing,
+  makeTestWorkspace,
+  startTestServer,
+} from './http-test-support.ts';
 
 afterEach(async () => {
   await cleanupTestResources();
@@ -135,8 +140,8 @@ describe('HTTP uploads', () => {
     expect(new Uint8Array(await download.arrayBuffer())).toEqual(content);
     expect(download.headers.get('content-disposition')).toContain('filename="report.pdf"');
 
-    const listing = await (await fetch(`${baseUrl}/`)).text();
-    expect(listing).toContain('report.pdf');
+    const listing = await fetchDirectoryListing(baseUrl, '/');
+    expect(listing.entries.map((entry) => entry.name)).toContain('report.pdf');
   });
 
   test('uploads multiple files at once and reports all saved names', async () => {
@@ -153,9 +158,8 @@ describe('HTTP uploads', () => {
     expect(readFileSync(path.join(workspace.rootDir, 'a.txt'), 'utf8')).toBe('alpha');
     expect(readFileSync(path.join(workspace.rootDir, 'b.txt'), 'utf8')).toBe('binary');
 
-    const listing = await (await fetch(`${baseUrl}/`)).text();
-    expect(listing).toContain('a.txt');
-    expect(listing).toContain('b.txt');
+    const listing = await fetchDirectoryListing(baseUrl, '/');
+    expect(listing.entries.map((entry) => entry.name)).toEqual(['a.txt', 'b.txt']);
   });
 
   test('uploads into a subfolder without writing to the root', async () => {
@@ -174,10 +178,10 @@ describe('HTTP uploads', () => {
     );
     expect(readdirSync(workspace.rootDir)).toEqual(['Documents']);
 
-    const subfolderListing = await (await fetch(`${baseUrl}/Documents/`)).text();
-    expect(subfolderListing).toContain('notes.txt');
-    const rootListing = await (await fetch(`${baseUrl}/`)).text();
-    expect(rootListing).not.toContain('notes.txt');
+    const subfolderListing = await fetchDirectoryListing(baseUrl, '/Documents/');
+    expect(subfolderListing.entries.map((entry) => entry.name)).toContain('notes.txt');
+    const rootListing = await fetchDirectoryListing(baseUrl, '/');
+    expect(rootListing.entries.map((entry) => entry.name)).not.toContain('notes.txt');
   });
 
   test('auto-renames conflicting file names instead of overwriting', async () => {
@@ -294,10 +298,11 @@ describe('HTTP uploads', () => {
     ]);
     expect(readdirSync(workspace.rootDir)).toEqual(['Documents']);
 
-    const listing = await (await fetch(`${baseUrl}/Documents/`)).text();
-    expect(listing).toContain('evil');
-    expect(listing).toContain('win.txt');
-    expect(listing).not.toContain('cron.d');
+    const listing = await fetchDirectoryListing(baseUrl, '/Documents/');
+    const names = listing.entries.map((entry) => entry.name);
+    expect(names).toContain('evil');
+    expect(names).toContain('win.txt');
+    expect(names).not.toContain('cron.d');
   });
 
   test('rejects empty and dot filenames without creating entries', async () => {

@@ -20,8 +20,8 @@
 
 ## 4. Browser client UI
 
-- [ ] 4.1 Implement the responsive HTML/CSS/vanilla-JS browser UI in `helper/web/`: directory listing, breadcrumb/parent navigation, multiple-file picker, upload via `FormData`/`fetch` with result/error feedback and saved-name reporting, usable at phone-width viewports without horizontal scrolling
-- [ ] 4.2 Verify UI flows against the running helper: root listing, folder navigation, empty directory, download of special-character names, upload into subfolder, multiple uploads, conflict auto-rename feedback, and upload failure messaging
+- [x] 4.1 Build the browser UI as a React 19 + Vite + TypeScript SPA in `helper/web/` using `@gjsify/adwaita-web`, and integrate the web build with root scripts: add `vite.config.ts` (base `/_assets/`, build to `helper/web/dist/`), `index.html`, React source, Adwaita-themed responsive styles, dependencies, and typecheck/build scripts; update `helper/src/http-app.ts` so valid directory requests serve the built SPA shell (`helper/web/dist/index.html`) while `Accept: application/json` returns directory listing data (`path`, `segments`, `entries`), keeping path confinement, hidden-entry filtering, downloads, uploads, `405` rejection, and `/_assets/` static serving intact; update helper tests accordingly; implement directory listing, breadcrumb/parent navigation (no parent at root), multiple-file picker, upload via `FormData`/`fetch` with result/error feedback and saved-name reporting, and usable phone-width layout without horizontal scrolling
+- [x] 4.2 Verify UI flows in headless Chromium against the running helper built with the real Vite output: root listing, folder navigation, empty directory, download of special-character names, upload into subfolder, multiple uploads, conflict auto-rename feedback, and upload failure messaging; verify no horizontal scrolling at phone width, and run `bun run check`
 
 ## 5. GNOME desktop application (GJS + GTK4 + libadwaita)
 

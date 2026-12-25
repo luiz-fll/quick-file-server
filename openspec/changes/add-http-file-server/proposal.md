@@ -28,6 +28,7 @@ None.
 
 ## Impact
 
-- New greenfield application code in this repository (GJS/GTK4/libadwaita desktop UI, HTTP server, browser UI assets, mDNS/Avahi integration).
+- New greenfield application code in this repository (GJS/GTK4/libadwaita desktop UI, HTTP server, React browser UI, mDNS/Avahi integration).
+- Build-time browser UI tooling: React 19, Vite, TypeScript, and `@gjsify/adwaita-web`; Vite produces bundled static browser assets under `helper/web/dist/` that are served locally by the helper with no CDN or client installation.
 - Runtime dependencies on GNOME platform libraries available on the target Linux/GNOME system: GJS, GTK4, libadwaita, libsoup 3, QR code generation, and Avahi (via D-Bus or `avahi-publish`).
-- No changes to existing code, APIs, or specs (repository currently contains only OpenSpec project files).
+- No changes to existing behavior, APIs, or specs outside this change (repository currently contains only OpenSpec project files and earlier implementation tasks of this change).
