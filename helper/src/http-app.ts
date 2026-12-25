@@ -6,6 +6,8 @@ import {
   type ResolvedTarget,
   RootAccess,
 } from './fs-access.ts';
+import { isMultipartFormData, MultipartError } from './multipart.ts';
+import { handleUpload, UploadError } from './uploads.ts';
 
 export const STATIC_PREFIX = '/_assets/';
 
@@ -230,7 +232,11 @@ function methodNotAllowed(): Response {
 }
 
 function errorResponse(error: unknown, method: string): Response {
-  if (error instanceof FsAccessError) {
+  if (
+    error instanceof FsAccessError ||
+    error instanceof MultipartError ||
+    error instanceof UploadError
+  ) {
     return textResponse(error.status, `${error.status} ${error.code}\n`, method);
   }
   return textResponse(500, '500 internal-error\n', method);
@@ -264,7 +270,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
 
   async function handle(request: Request): Promise<Response> {
     const method = request.method.toUpperCase();
-    if (method !== 'GET' && method !== 'HEAD') {
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
       return methodNotAllowed();
     }
 
@@ -277,6 +283,9 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     }
 
     if (segments[0] === RESERVED_STATIC_SEGMENT) {
+      if (method === 'POST') {
+        return methodNotAllowed();
+      }
       const assetSegments = segments.slice(1);
       if (assetSegments.length === 0) {
         return textResponse(404, '404 not-found\n', method);
@@ -296,6 +305,15 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
 
     try {
       const target = rootAccess.resolveSegments(segments);
+      if (method === 'POST') {
+        if (
+          target.kind !== 'directory' ||
+          !isMultipartFormData(request.headers.get('content-type'))
+        ) {
+          return methodNotAllowed();
+        }
+        return await handleUpload(request, target);
+      }
       if (target.kind === 'directory') {
         const entries = rootAccess.listDirectory(target);
         return htmlResponse(200, renderDirectoryListingHtml(target, entries), method);
