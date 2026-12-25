@@ -6,10 +6,10 @@
 
 ## 2. Helper filesystem confinement and HTTP routing
 
-- [ ] 2.1 Implement `helper/src/fs-access.ts` path confinement: canonical root/target resolution, rejection of `..`, absolute paths, NUL bytes, encoded traversal, escaping symlinks, and dot-prefixed entries; add unit tests for these cases
-- [ ] 2.2 Implement directory listing rendering in `helper/src/http-app.ts` with folder/file entries, breadcrumb/parent navigation (no parent link at root), empty-directory state, hidden-entry filtering, download links, upload control, and static asset serving from `helper/web/` under a reserved prefix
-- [ ] 2.3 Implement `Bun.serve` routing for `GET`/`HEAD` directory listings and streamed file downloads (`Content-Disposition` attachment with spaces/non-ASCII names, `404` for missing entries) and `405` rejection for every other method; add HTTP integration tests
-- [ ] 2.4 Add HTTP confinement integration tests that request traversal payloads and outside-target symlinks and confirm no outside content is leaked and no destructive method changes existing files
+- [x] 2.1 Implement `helper/src/fs-access.ts` path confinement: canonical root/target resolution, rejection of `..`, absolute paths, NUL bytes, encoded traversal, escaping symlinks, and dot-prefixed entries; add unit tests for these cases
+- [x] 2.2 Implement directory listing rendering in `helper/src/http-app.ts` with folder/file entries, breadcrumb/parent navigation (no parent link at root), empty-directory state, hidden-entry filtering, download links, upload control, and static asset serving from `helper/web/` under a reserved prefix
+- [x] 2.3 Implement `Bun.serve` routing for `GET`/`HEAD` directory listings and streamed file downloads (`Content-Disposition` attachment with spaces/non-ASCII names, `404` for missing entries) and `405` rejection for every other method; add HTTP integration tests
+- [x] 2.4 Add HTTP confinement integration tests that request traversal payloads and outside-target symlinks and confirm no outside content is leaked and no destructive method changes existing files
 
 ## 3. Streaming uploads and auto-rename
 
