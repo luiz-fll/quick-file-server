@@ -25,10 +25,10 @@
 
 ## 5. GNOME desktop application (GJS + GTK4 + libadwaita)
 
-- [ ] 5.1 Implement `src/main.js` and `src/window.js` with an `Adw.ApplicationWindow`: folder chooser (`Gtk.FileDialog`), port entry defaulting to `8080` with `1`–`65535` validation, optional alias entry/toggle, Start/Stop control, status/error area, and accessible URL display
-- [ ] 5.2 Implement `src/helper-client.js` to spawn the compiled helper via `Gio.Subprocess`, parse JSON-line readiness/error messages, surface stderr/exit failures, and terminate/clean up the helper on stop or application quit; add unit tests for protocol parsing and lifecycle logic
-- [ ] 5.3 Implement `src/network.js` local address enumeration (prefer `ip -j address show up`, fallback to GLib hostname resolution), primary URL selection preferring default-route IPv4, IPv6 bracketed formatting when usable, and refresh on `Gio.NetworkMonitor` changes; add unit tests for URL construction/selection
-- [ ] 5.4 Wire window states (idle/stopped, running, error) to start/stop actions, folder validation, helper readiness/failure, port conflicts, and address list updates
+- [x] 5.1 Implement `src/main.js` and `src/window.js` with an `Adw.ApplicationWindow`: folder chooser (`Gtk.FileDialog`), port entry defaulting to `8080` with `1`–`65535` validation, optional alias entry/toggle, Start/Stop control, status/error area, and accessible URL display
+- [x] 5.2 Implement `src/helper-client.js` to spawn the compiled helper via `Gio.Subprocess`, parse JSON-line readiness/error messages, surface stderr/exit failures, and terminate/clean up the helper on stop or application quit; add unit tests for protocol parsing and lifecycle logic
+- [x] 5.3 Implement `src/network.js` local address enumeration (prefer `ip -j address show up`, fallback to GLib hostname resolution), primary URL selection preferring default-route IPv4, IPv6 bracketed formatting when usable, and refresh on `Gio.NetworkMonitor` changes; add unit tests for URL construction/selection
+- [x] 5.4 Wire window states (idle/stopped, running, error) to start/stop actions, folder validation, helper readiness/failure, port conflicts, and address list updates
 
 ## 6. QR code and mDNS alias
 
