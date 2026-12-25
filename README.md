@@ -19,7 +19,7 @@ Quick File Server is a GNOME desktop application for sharing a folder with other
 | --- | --- |
 | Desktop UI | GJS, GTK4, libadwaita, GnomeQR |
 | HTTP helper | TypeScript on Bun, compiled to a standalone executable with `bun build --compile` |
-| Browser UI | Server-rendered HTML, CSS, and vanilla JavaScript served by the helper |
+| Browser UI | React 19, Vite, TypeScript, and `@gjsify/adwaita-web`; built to static assets in `helper/web/dist/` and served by the helper |
 | Network alias | `avahi-publish-address` managed by the desktop app |
 | Specifications | OpenSpec changes and ADRs in [`adr/`](adr/) |
 
@@ -29,7 +29,7 @@ Quick File Server is a GNOME desktop application for sharing a folder with other
 | --- | --- |
 | `src/` | GJS desktop application |
 | `helper/src/` | Bun HTTP helper written in TypeScript |
-| `helper/web/` | Browser client assets |
+| `helper/web/` | Browser UI source (React/Vite) and generated assets in `helper/web/dist/` |
 | `tests/gjs/` | GJS unit tests |
 | `tests/helper/` | Bun helper tests |
 | `adr/` | Architecture decision records |
@@ -47,7 +47,7 @@ Prerequisites on the development host are explained in [docs/development.md](doc
 bun run check
 ```
 
-`bun run check` runs linting, type-checking, both test suites, and OpenSpec validation. See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete issue-to-pull-request workflow and the GitHub CLI commands used in this repository.
+`bun run check` runs linting, type-checking, the Vite browser UI build, both test suites, and OpenSpec validation. See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete issue-to-pull-request workflow and the GitHub CLI commands used in this repository.
 
 ## Documentation
 

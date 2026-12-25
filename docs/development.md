@@ -4,13 +4,13 @@ This document explains how to set up the development environment, which tools th
 
 ## Prerequisites
 
-Quick File Server targets a Linux host running GNOME. The helper is written in TypeScript for Bun and compiled into a standalone executable; the desktop app is written for GJS with GTK4 and libadwaita.
+Quick File Server targets a Linux host running GNOME. The helper is written in TypeScript for Bun and compiled into a standalone executable; the browser UI is a React 19 + Vite + TypeScript single-page app using `@gjsify/adwaita-web` that builds to static assets under `helper/web/dist/`; the desktop app is written for GJS with GTK4 and libadwaita.
 
 | Tool | Version on the current Fedora 45 host | Used for |
 | --- | --- | --- |
 | Git | Any recent version | Version control and Git hooks |
 | GitHub CLI (`gh`) | 2.104.0 | Issues, branches, pull requests, repository settings |
-| Bun | 1.5.0 | Helper build and tests, JS/TS tooling, local OpenSpec CLI |
+| Bun | 1.5.0 | Helper build and tests, Vite browser UI build, JS/TS tooling, local OpenSpec CLI |
 | GJS | 1.90.2 | Desktop application and GJS unit tests |
 | GTK4 / libadwaita / GnomeQR | 4.24.2 / 1.10.0 / 4.0 typelibs | Running the desktop app and manual verification |
 | Avahi tools | `avahi-publish-address` from `avahi-tools` | `.local` alias for manual verification |
@@ -61,19 +61,21 @@ All commands run from the repository root.
 
 | Command | What it does |
 | --- | --- |
-| `bun run check` | Runs lint, type-check, helper tests, GJS tests, and OpenSpec validation |
+| `bun run check` | Runs lint, type-check, the Vite browser UI build, helper tests, GJS tests, and OpenSpec validation |
 | `bun run lint` | Runs Biome code checks and markdownlint |
 | `bun run lint:code` | Checks JavaScript, TypeScript, and JSON with Biome |
 | `bun run lint:docs` | Checks Markdown with markdownlint-cli2 |
 | `bun run format` | Applies Biome formatting and markdownlint fixes where available |
-| `bun run typecheck` | Runs `tsc --noEmit` when TypeScript sources exist |
+| `bun run typecheck` | Type-checks the helper/tests and the browser UI TypeScript sources |
 | `bun run test` | Runs both helper and GJS test suites |
 | `bun run test:helper` | Runs Bun tests under `tests/helper/` |
 | `bun run test:gjs` | Runs GJS tests under `tests/gjs/` with the local harness |
+| `bun run build` | Builds the browser UI assets and the compiled helper executable |
+| `bun run build:web` | Builds the React/Vite browser UI into `helper/web/dist/` |
 | `bun run build:helper` | Compiles `helper/src/index.ts` to `build/quick-file-server-helper` |
 | `bun run validate:specs` | Runs `openspec validate --all --strict` |
 
-The helper is implemented incrementally under the active OpenSpec change, and the scripts are already wired for the final layout. New TypeScript sources and tests under `helper/src/` and `tests/helper/` are picked up automatically by type-checking and test commands, and the build step activates when `helper/src/index.ts` exists.
+New TypeScript sources and tests under `helper/src/`, `tests/helper/`, and `helper/web/src/` are picked up automatically by type-checking. The helper and browser UI are implemented incrementally under the active OpenSpec change. `bun run build:web` produces bundled local assets with no CDN or external network requirement; the browser UI uses the Adwaita design language from `@gjsify/adwaita-web` and follows the browser's `prefers-color-scheme`.
 
 ## Project layout
 
@@ -82,7 +84,7 @@ The implementation follows the design in `openspec/changes/add-http-file-server/
 ```text
 src/                  GJS desktop app (window, helper client, network, QR, alias)
 helper/src/           Bun HTTP helper (routing, confinement, multipart upload, fs access)
-helper/web/           Browser UI assets served by the helper
+helper/web/           React/Vite browser UI source and generated dist/ assets served by the helper
 tests/gjs/            GJS unit tests and the dependency-free test harness
 tests/helper/         Bun unit and integration tests
 adr/                  Accepted architecture decision records
@@ -111,6 +113,16 @@ Run them with `bun run test:helper`. The helper process tests launch the TypeScr
 bun run build:helper
 HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper
 ```
+
+### Browser UI checks
+
+Build the browser UI with `bun run build:web`, then start the helper against it:
+
+```bash
+bun helper/src/index.ts --root ./shared --port 8080 --web-dir helper/web/dist
+```
+
+Open `http://127.0.0.1:8080/` in a browser to verify navigation, downloads, uploads, and responsive layout. Browser UI flows are verified with headless Chromium against the built Vite output; the helper tests cover the JSON directory listing and SPA shell responses without requiring a browser.
 
 ### GJS tests
 
@@ -142,8 +154,8 @@ The workflow in `.github/workflows/ci.yml` runs on every pull request and on pus
 
 | Job | Checks |
 | --- | --- |
-| `lint` | `bun run lint`, `bun run typecheck`, `bun run validate:specs`, and Markdown link checking with lychee |
-| `helper` | `bun run test:helper` and the compiled helper build when `helper/src/index.ts` exists |
+| `lint` | `bun run lint`, `bun run typecheck` (helper and browser UI), `bun run validate:specs`, and Markdown link checking with lychee |
+| `helper` | `bun run build:web`, `bun run test:helper`, and the compiled helper build when `helper/src/index.ts` exists |
 | `gjs` | Installs GJS, GTK4, and libadwaita from Ubuntu packages and runs `gjs -m tests/gjs/run.js` |
 
 The `lint`, `helper`, and `gjs` checks are required before a pull request can merge into `main`. Running `bun run check` locally covers most failures before you push; link checking and the Ubuntu/GJS environment differences are caught by CI.

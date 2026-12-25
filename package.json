@@ -10,7 +10,8 @@
     "bun": ">=1.5.0"
   },
   "scripts": {
-    "build": "bun run build:helper",
+    "build": "bun run build:web && bun run build:helper",
+    "build:web": "vite build --config helper/web/vite.config.ts",
     "build:helper": "bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper",
     "test": "bun run test:helper && bun run test:gjs",
     "test:helper": "bun test tests/helper --pass-with-no-tests",
@@ -21,13 +22,22 @@
     "lint:docs": "markdownlint-cli2",
     "format": "biome check --write . && markdownlint-cli2 --fix",
     "validate:specs": "openspec validate --all --strict",
-    "check": "bun run lint && bun run typecheck && bun run test && bun run validate:specs"
+    "check": "bun run lint && bun run typecheck && bun run build:web && bun run test && bun run validate:specs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.12",
     "@fission-ai/openspec": "^2.4.2",
+    "@gjsify/adwaita-web": "^0.64.75",
+    "@gjsify/app-settings": "^0.64.75",
+    "@gjsify/vite-plugin-gjsify": "^0.64.75",
     "@types/bun": "^1.5.0",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
     "markdownlint-cli2": "^0.25.0",
-    "typescript": "^7.1.2"
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
   }
 }

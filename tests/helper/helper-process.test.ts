@@ -88,9 +88,15 @@ describe('helper process lifecycle', () => {
       const response = await fetch(`http://127.0.0.1:${port}/`);
       expect(response.status).toBe(200);
       expect(response.headers.get('content-type')).toContain('text/html');
-      const listing = await response.text();
-      expect(listing).toContain('<!DOCTYPE html>');
-      expect(listing).toContain('This directory is empty.');
+      const shell = await response.text();
+      expect(shell).toContain('<!DOCTYPE html>');
+      expect(shell).toContain('<div id="root"></div>');
+
+      const listingResponse = await fetch(`http://127.0.0.1:${port}/`, {
+        headers: { Accept: 'application/json' },
+      });
+      expect(listingResponse.status).toBe(200);
+      expect(await listingResponse.json()).toEqual({ path: '/', segments: [], entries: [] });
 
       helper.proc.stdin.end();
       const exitCode = await withTimeout(
@@ -217,6 +223,10 @@ function makeWorkspace(): { baseDir: string; rootDir: string; webDir: string } {
   const webDir = path.join(baseDir, 'web');
   mkdirSync(rootDir);
   mkdirSync(webDir);
+  writeFileSync(
+    path.join(webDir, 'index.html'),
+    '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Quick File Server</title></head><body class="adw-root"><div id="root"></div></body></html>',
+  );
   return { baseDir, rootDir, webDir };
 }
 
