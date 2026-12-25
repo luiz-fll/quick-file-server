@@ -1,6 +1,7 @@
 import type { Stats } from 'node:fs';
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
+import { createHttpApp } from './http-app.ts';
 
 const USAGE =
   'Usage: quick-file-server-helper --root <shared-dir> [--port <1-65535>] --web-dir <assets-dir>';
@@ -134,18 +135,14 @@ function hasErrorCode(error: unknown, code: string): boolean {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === code;
 }
 
-function handleRequest(): Response {
-  return new Response('Quick File Server helper is running.\n', {
-    status: 200,
-    headers: { 'content-type': 'text/plain; charset=utf-8' },
-  });
-}
-
-function startServer(port: number): Bun.Server<undefined> {
+function startServer(
+  port: number,
+  fetchHandler: (request: Request) => Promise<Response>,
+): Bun.Server<undefined> {
   return Bun.serve({
     hostname: '0.0.0.0',
     port,
-    fetch: handleRequest,
+    fetch: (request) => fetchHandler(request),
   });
 }
 
@@ -164,9 +161,22 @@ async function run(): Promise<void> {
     return;
   }
 
+  let httpApp: ReturnType<typeof createHttpApp>;
+  try {
+    httpApp = createHttpApp({ rootDir: options.root, webDir: options.webDir });
+  } catch (error) {
+    writeMessage({
+      type: 'error',
+      code: 'invalid-arguments',
+      message: describeError(error),
+    });
+    process.exitCode = 1;
+    return;
+  }
+
   let server: Bun.Server<undefined>;
   try {
-    server = startServer(options.port);
+    server = startServer(options.port, httpApp.fetch);
   } catch (error) {
     if (hasErrorCode(error, 'EADDRINUSE')) {
       writeMessage({

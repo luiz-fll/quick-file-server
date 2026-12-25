@@ -87,7 +87,10 @@ describe('helper process lifecycle', () => {
 
       const response = await fetch(`http://127.0.0.1:${port}/`);
       expect(response.status).toBe(200);
-      expect(await response.text()).toContain('Quick File Server helper is running.');
+      expect(response.headers.get('content-type')).toContain('text/html');
+      const listing = await response.text();
+      expect(listing).toContain('<!DOCTYPE html>');
+      expect(listing).toContain('This directory is empty.');
 
       helper.proc.stdin.end();
       const exitCode = await withTimeout(
