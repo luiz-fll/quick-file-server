@@ -13,10 +13,10 @@
 
 ## 3. Streaming uploads and auto-rename
 
-- [ ] 3.1 Implement `helper/src/multipart.ts` as a streaming `multipart/form-data` boundary parser over `request.body`, writing file parts incrementally; add unit tests for boundaries, multiple files, malformed input, and truncated uploads
-- [ ] 3.2 Implement `helper/src/uploads.ts` upload handling: reduce filenames to base names, reject empty/`.`/`..` names, write hidden temp files in the viewed directory, reserve final paths with exclusive creation probing `stem.ext`, `stem (1).ext`, `stem (n).ext` (and `name (n)` for extensionless names, directories count as conflicts), and return the saved names as JSON
-- [ ] 3.3 Add tests for conflict auto-rename cases, uploads into subfolders, concurrent same-name uploads, filename path-component confinement, and verify uploaded bytes download back intact
-- [ ] 3.4 Implement cleanup of hidden temp files and partial data on write failure, malformed upload, error, and client disconnect; add tests proving no temp artifacts remain and error responses are returned
+- [x] 3.1 Implement `helper/src/multipart.ts` as a streaming `multipart/form-data` boundary parser over `request.body`, writing file parts incrementally; add unit tests for boundaries, multiple files, malformed input, and truncated uploads
+- [x] 3.2 Implement `helper/src/uploads.ts` upload handling: reduce filenames to base names, reject empty/`.`/`..` names, write hidden temp files in the viewed directory, reserve final paths with exclusive creation probing `stem.ext`, `stem (1).ext`, `stem (n).ext` (and `name (n)` for extensionless names, directories count as conflicts), and return the saved names as JSON
+- [x] 3.3 Add tests for conflict auto-rename cases, uploads into subfolders, concurrent same-name uploads, filename path-component confinement, and verify uploaded bytes download back intact
+- [x] 3.4 Implement cleanup of hidden temp files and partial data on write failure, malformed upload, error, and client disconnect; add tests proving no temp artifacts remain and error responses are returned
 
 ## 4. Browser client UI
 
