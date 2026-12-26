@@ -2,7 +2,7 @@
 
 Quick File Server is a GNOME desktop application for sharing a folder with other devices on the local network over HTTP. The host selects a folder, starts the server, and shows the access URLs, a QR code, and an optional human-readable `.local` alias. Clients only need a web browser to browse, download, and upload files.
 
-> **Status:** early development. The behavior is specified in [OpenSpec](openspec/changes/add-http-file-server/proposal.md).
+> **Status:** early development. The behavior is specified in [OpenSpec](openspec/changes/archive/2026-12-26-add-http-file-server/proposal.md).
 
 ## Capabilities
 
@@ -34,7 +34,7 @@ Quick File Server is a GNOME desktop application for sharing a folder with other
 | `tests/gjs/` | GJS unit tests |
 | `tests/helper/` | Bun helper tests |
 | `adr/` | Architecture decision records |
-| `openspec/` | Specifications, active changes, and schema files |
+| `openspec/` | Specifications, active and archived changes, and schema files |
 | `docs/` | Development documentation |
 | `scripts/` | Local setup and GitHub configuration helpers |
 | `build/` | Generated build output, ignored by Git |
@@ -122,7 +122,7 @@ To use a helper or browser UI build from another location, set `QUICK_FILE_SERVE
 
 - [Contributing workflow](CONTRIBUTING.md)
 - [Development setup, tooling, and commands](docs/development.md)
-- [OpenSpec change: add-http-file-server](openspec/changes/add-http-file-server/proposal.md)
+- [Archived OpenSpec change: add-http-file-server](openspec/changes/archive/2026-12-26-add-http-file-server/proposal.md)
 - [Architecture decision records](adr/)
 
 ## Security note
