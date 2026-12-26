@@ -38,7 +38,7 @@
 
 ## 7. Documentation, validation, and end-to-end verification
 
-- [ ] 7.1 Write a README covering runtime/build dependencies (GNOME libraries, GnomeQR, Avahi, Bun for building), build and test commands, how to run the app, hidden-file/read-only/auto-rename behavior, and open-on-LAN security caveat
-- [ ] 7.2 Run all Bun helper tests (`bun test`) and GJS unit tests, and fix failures
-- [ ] 7.3 Perform manual end-to-end verification on the GNOME host: select folder and start server, open root from a phone via QR code, resolve and use the `.local` alias from another device, navigate/download files, upload conflicting and multiple files, confirm existing files are never modified or deleted, and confirm alias withdrawal/failure fallback
-- [ ] 7.4 Run `openspec validate add-http-file-server --type change --strict` and fix any reported issues
+- [x] 7.1 Write a README covering runtime/build dependencies (GNOME libraries, GnomeQR, Avahi, Bun for building), build and test commands, how to run the app, hidden-file/read-only/auto-rename behavior, and open-on-LAN security caveat
+- [x] 7.2 Run all Bun helper tests (`bun test`) and GJS unit tests, and fix failures
+- [x] 7.3 Perform manual end-to-end verification on the GNOME host: select folder and start server, open root from a phone via QR code, resolve and use the `.local` alias from another device, navigate/download files, upload conflicting and multiple files, confirm existing files are never modified or deleted, and confirm alias withdrawal/failure fallback
+- [x] 7.4 Run `openspec validate add-http-file-server --type change --strict` and fix any reported issues

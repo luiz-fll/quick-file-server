@@ -1,3 +1,4 @@
+import GLib from 'gi://GLib';
 import {
   AliasManager,
   buildAliasArgs,
@@ -310,6 +311,24 @@ test('AliasManager reports collision and missing Avahi errors and falls back cle
   assertEqual(missingSpawn.manager.snapshot.status, 'error');
   assertEqual(missingSpawn.manager.snapshot.error.code, 'avahi-unavailable');
   assert(missingSpawn.manager.snapshot.error.message.includes('Avahi is not available'));
+
+  const localizedMissingSpawn = createTestManager({
+    spawnOverride: () => {
+      throw new GLib.Error(
+        GLib.SpawnError,
+        GLib.SpawnError.NOENT,
+        'Falha ao executar processo filho “avahi-publish-address” (Arquivo ou diretório inexistente)',
+      );
+    },
+  });
+  localizedMissingSpawn.manager.update({
+    running: true,
+    enabled: true,
+    alias: 'quickfiles',
+    address: '192.168.1.20',
+  });
+  assertEqual(localizedMissingSpawn.manager.snapshot.status, 'error');
+  assertEqual(localizedMissingSpawn.manager.snapshot.error.code, 'avahi-unavailable');
 
   const missingDaemon = createTestManager();
   missingDaemon.manager.update({

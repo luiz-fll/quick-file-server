@@ -116,6 +116,20 @@ function describeError(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isAvahiSpawnUnavailable(error) {
+  if (typeof error?.matches !== 'function') {
+    return false;
+  }
+  try {
+    return (
+      error.matches(GLib.SpawnError, GLib.SpawnError.NOENT) ||
+      error.matches(GLib.SpawnError, GLib.SpawnError.ACCES)
+    );
+  } catch {
+    return false;
+  }
+}
+
 function readLines(stream, cancellable, onLine, onClosed, onError) {
   const dataStream = new Gio.DataInputStream({ base_stream: stream });
   let finished = false;
@@ -461,7 +475,11 @@ export class AliasManager {
       });
     } catch (error) {
       const detail = describeError(error);
-      this._setErrorState(target, detail, classifyAvahiFailure(detail));
+      this._setErrorState(
+        target,
+        detail,
+        isAvahiSpawnUnavailable(error) ? 'avahi-unavailable' : classifyAvahiFailure(detail),
+      );
       return;
     }
 
