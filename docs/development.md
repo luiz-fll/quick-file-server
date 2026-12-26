@@ -75,11 +75,11 @@ All commands run from the repository root.
 | `bun run build:helper` | Compiles `helper/src/index.ts` to `build/quick-file-server-helper` |
 | `bun run validate:specs` | Runs `openspec validate --all --strict` |
 
-New TypeScript sources and tests under `helper/src/`, `tests/helper/`, and `helper/web/src/` are picked up automatically by type-checking. The helper and browser UI are implemented incrementally under the active OpenSpec change. `bun run build:web` produces bundled local assets with no CDN or external network requirement; the browser UI uses the Adwaita design language from `@gjsify/adwaita-web` and follows the browser's `prefers-color-scheme`.
+New TypeScript sources and tests under `helper/src/`, `tests/helper/`, and `helper/web/src/` are picked up automatically by type-checking. The helper and browser UI implement the archived OpenSpec change `add-http-file-server`. `bun run build:web` produces bundled local assets with no CDN or external network requirement; the browser UI uses the Adwaita design language from `@gjsify/adwaita-web` and follows the browser's `prefers-color-scheme`.
 
 ## Project layout
 
-The implementation follows the design in `openspec/changes/add-http-file-server/design.md`:
+The implementation follows the design in `openspec/changes/archive/2026-12-26-add-http-file-server/design.md`:
 
 ```text
 src/                  GJS desktop app (window, helper client, network, QR, alias)
@@ -238,7 +238,7 @@ The script expects the default branch to already be `main`; it stops with instru
 
 Issue templates are in `.github/ISSUE_TEMPLATE/`. Create an issue with `gh issue create --web` or with `gh issue create --title ... --label ... --body ...`.
 
-For the active change `add-http-file-server`, create issues from the task groups in `openspec/changes/add-http-file-server/tasks.md` (or split a group further if it is too large). Include the change name and task numbers in the issue body so the issue, branch, PR, and OpenSpec tasks stay connected.
+For each active change `<change>`, create issues from the task groups in `openspec/changes/<change>/tasks.md` (or split a group further if it is too large). Include the change name and task numbers in the issue body so the issue, branch, PR, and OpenSpec tasks stay connected.
 
 ## Documentation conventions
 

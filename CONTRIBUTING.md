@@ -67,7 +67,7 @@ Or create one directly with the CLI:
 gh issue create \
   --title "task: confine requests to the shared folder" \
   --label "task,area: helper" \
-  --body "Implements OpenSpec tasks 2.1 from add-http-file-server. See openspec/changes/add-http-file-server/tasks.md for acceptance criteria."
+  --body "Implements OpenSpec tasks 2.1 from <change>. See openspec/changes/<change>/tasks.md for acceptance criteria."
 ```
 
 Keep the issue focused on one deliverable. For a large OpenSpec change, create one issue per task group or split a task group into smaller issues.
