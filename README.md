@@ -4,16 +4,17 @@ Quick File Server is a GNOME desktop application for sharing a folder with other
 
 > **Status:** early development. The behavior is specified in [OpenSpec](openspec/changes/add-http-file-server/proposal.md).
 
-## Planned capabilities
+## Capabilities
 
 - Native GNOME desktop app built with GJS, GTK4, and libadwaita.
-- Local HTTP helper that serves a folder chosen by the user and runs only while the app's server session is active.
+- Bundled local HTTP helper that serves a folder chosen by the user and runs only while the app's server session is active.
 - Browser UI for navigating folders, downloading files, and uploading files from phones and desktops without installing anything.
-- Read-only existing content: clients cannot modify or delete existing files, and upload name conflicts are auto-renamed instead of overwriting.
-- QR code for the primary access URL and an optional mDNS `.local` alias published through Avahi.
+- Read-only existing content: clients cannot modify, rename, move, or delete existing files or folders. Upload name conflicts are automatically renamed instead of overwritten (`report.pdf` becomes `report (1).pdf`, `notes` becomes `notes (1)`, and existing directories also count as conflicts).
+- Hidden entries whose names begin with `.` are omitted from listings and reject direct access with `404`. Path traversal, absolute paths, and symbolic links escaping the shared folder are rejected.
+- QR code for the primary access URL and an optional mDNS `.local` alias published through Avahi, with automatic fallback to the IP-based URL and QR code if the alias cannot be advertised.
 - Open access on the local network; authentication is explicitly out of scope for this change.
 
-## Planned stack
+## Technology stack
 
 | Part | Technology |
 | --- | --- |
@@ -51,15 +52,17 @@ bun run check
 
 ## Building and running
 
-### Prerequisites
+### Dependencies
 
-Install Bun 1.5 or newer and the GNOME runtime dependencies. On Fedora:
+The desktop app runs on a Linux GNOME host. Runtime dependencies are GJS, GTK4, libadwaita, the `GnomeQR`/`GnomeQRGtk` 4.0 typelibs (provided by `gnome-desktop4` on Fedora), and `avahi-publish-address` from `avahi-tools` when using a `.local` alias. Bun 1.5 or newer is required to install dependencies, build the helper and browser UI, and run the tests; the compiled helper needs no Bun runtime on the target host.
+
+On Fedora:
 
 ```bash
 sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi-tools
 ```
 
-Other Linux distributions need equivalent packages providing GJS, GTK4, libadwaita, the GnomeQR/GnomeQRGtk 4.0 typelibs, and `avahi-publish-address`.
+Other Linux distributions need equivalent packages providing GJS, GTK4, libadwaita, the GnomeQR/GnomeQRGtk 4.0 typelibs, and `avahi-publish-address`. Install Bun 1.5+ from [bun.com/docs/installation](https://bun.com/docs/installation). `iproute2` (`ip`) is optional at runtime for preferred address/route discovery (the app falls back to GLib hostname resolution). GitHub CLI and the development tools from `bun.lock` are only needed for contributing and local checks.
 
 ### Build
 
@@ -70,7 +73,30 @@ bun install --frozen-lockfile
 bun run build
 ```
 
-`bun run build` builds the React browser UI into `helper/web/dist/` and compiles the Bun helper to `build/quick-file-server-helper`.
+`bun run build` builds the React browser UI into `helper/web/dist/` and compiles the Bun helper to `build/quick-file-server-helper`. Both outputs are local and require no CDN or network access at runtime.
+
+### Test
+
+```bash
+bun run test
+```
+
+`bun run test` runs the Bun helper unit/integration tests and the GJS unit tests. Individual suites and the full repository check are also available:
+
+```bash
+bun test tests/helper
+gjs -m tests/gjs/run.js
+bun run check
+```
+
+To validate the compiled helper executable as well:
+
+```bash
+bun run build:helper
+HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper
+```
+
+`bun run check` runs linting, type-checking, the Vite browser UI build, both test suites, and OpenSpec validation. See [docs/development.md](docs/development.md) for the complete command table, compilation-check details, and manual Avahi verification steps.
 
 ### Run
 
@@ -80,9 +106,17 @@ Start the desktop application with GJS:
 gjs -m src/main.js
 ```
 
-In the window, choose a folder to share, optionally configure a port or `.local` alias, and click **Start Server**. The application displays the primary access URL and QR code; devices on the same local network can scan the QR code or open the displayed URL to browse, download, and upload files.
+In the window, choose a folder to share, optionally configure a port (`1`–`65535`, default `8080`) or `.local` alias, and click **Start Server**. The application displays the primary access URL and QR code; devices on the same local network can scan the QR code or open the displayed URL to browse, download, and upload files. When a `.local` alias is advertised successfully it becomes the primary URL and QR content; otherwise the IP-based URL remains available. Stopping the server, disabling the alias, or quitting withdraws the advertisement and stops the helper.
 
-To use a helper or browser UI build from another location, set the `QUICK_FILE_SERVER_HELPER` and `QUICK_FILE_SERVER_WEB_DIR` environment variables to those paths.
+To use a helper or browser UI build from another location, set `QUICK_FILE_SERVER_HELPER` and `QUICK_FILE_SERVER_WEB_DIR` environment variables to those paths.
+
+### Shared-folder behavior
+
+- Existing files and folders are read-only to clients: the browser offers no delete, rename, move, or edit controls, and HTTP methods other than `GET`, `HEAD`, and upload `POST` are rejected.
+- Uploads are written only into the currently viewed directory. Filenames are reduced to their base name; empty names and `.` or `..` are rejected.
+- Name conflicts never overwrite: the helper reserves the first free name of the form `stem (n).ext` (or `name (n)` without an extension), treating existing directories as conflicts, and reports the saved names to the browser.
+- Dot-prefixed hidden entries are excluded from listings and direct requests return `404`.
+- Uploads and downloads stream without buffering whole files, and interrupted or failed uploads clean up temporary artifacts.
 
 ## Documentation
 
@@ -93,7 +127,7 @@ To use a helper or browser UI build from another location, set the `QUICK_FILE_S
 
 ## Security note
 
-Quick File Server is intentionally open to clients on the local network in its initial scope. There is no authentication, so only share folders on networks you trust and stop the server when you are finished.
+Quick File Server is intentionally open to clients on the local network in its initial scope. There is no authentication, so any device on the network can browse, download, and upload files while the server is running. Only share folders on networks you trust and stop the server when you are finished. The `.local` alias is published over mDNS/Avahi for the host's primary local address and is withdrawn when the server stops.
 
 ## License
 
