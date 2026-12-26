@@ -2,7 +2,7 @@
 
 Quick File Server is a GNOME desktop application for sharing a folder with other devices on the local network over HTTP. The host selects a folder, starts the server, and shows the access URLs, a QR code, and an optional human-readable `.local` alias. Clients only need a web browser to browse, download, and upload files.
 
-> **Status:** early development. The planned behavior is specified in [OpenSpec](openspec/changes/add-http-file-server/proposal.md); application code is not implemented yet.
+> **Status:** early development. The behavior is specified in [OpenSpec](openspec/changes/add-http-file-server/proposal.md).
 
 ## Planned capabilities
 
@@ -48,6 +48,41 @@ bun run check
 ```
 
 `bun run check` runs linting, type-checking, the Vite browser UI build, both test suites, and OpenSpec validation. See [CONTRIBUTING.md](CONTRIBUTING.md) for the complete issue-to-pull-request workflow and the GitHub CLI commands used in this repository.
+
+## Building and running
+
+### Prerequisites
+
+Install Bun 1.5 or newer and the GNOME runtime dependencies. On Fedora:
+
+```bash
+sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi-tools
+```
+
+Other Linux distributions need equivalent packages providing GJS, GTK4, libadwaita, the GnomeQR/GnomeQRGtk 4.0 typelibs, and `avahi-publish-address`.
+
+### Build
+
+From the repository root:
+
+```bash
+bun install --frozen-lockfile
+bun run build
+```
+
+`bun run build` builds the React browser UI into `helper/web/dist/` and compiles the Bun helper to `build/quick-file-server-helper`.
+
+### Run
+
+Start the desktop application with GJS:
+
+```bash
+gjs -m src/main.js
+```
+
+In the window, choose a folder to share, optionally configure a port or `.local` alias, and click **Start Server**. The application displays the primary access URL and QR code; devices on the same local network can scan the QR code or open the displayed URL to browse, download, and upload files.
+
+To use a helper or browser UI build from another location, set the `QUICK_FILE_SERVER_HELPER` and `QUICK_FILE_SERVER_WEB_DIR` environment variables to those paths.
 
 ## Documentation
 
