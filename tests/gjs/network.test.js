@@ -10,6 +10,7 @@ import {
   parseIpAddressJson,
   parseIpRouteJson,
   resolveHostnameAddresses,
+  selectPrimaryUrl,
   selectReachableAddresses,
 } from '../../src/network.js';
 import { assert, assertDeepEqual, assertEqual, assertThrows, test } from './harness.js';
@@ -103,6 +104,61 @@ test('parseIpAddressJson keeps usable non-loopback addresses on active interface
   assertThrows(() => parseIpAddressJson(''));
   assertThrows(() => parseIpAddressJson('not json'));
   assertThrows(() => parseIpAddressJson('{}'));
+});
+
+test('selectPrimaryUrl prefers an active alias over the IP-based URL', () => {
+  const addresses = [
+    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0' },
+    { address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0' },
+  ];
+
+  assertEqual(
+    selectPrimaryUrl({
+      addresses,
+      port: 8080,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: false,
+    }),
+    'http://192.168.1.20:8080/',
+  );
+  assertEqual(
+    selectPrimaryUrl({
+      addresses,
+      port: 8080,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: true,
+    }),
+    'http://quickfiles.local:8080/',
+  );
+  assertEqual(
+    selectPrimaryUrl({
+      addresses,
+      port: 9000,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: true,
+    }),
+    'http://quickfiles.local:9000/',
+  );
+  assertEqual(selectPrimaryUrl({ addresses: [], port: 8080 }), null);
+  assertEqual(
+    selectPrimaryUrl({
+      addresses,
+      port: 8080,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: true,
+    }),
+    'http://quickfiles.local:8080/',
+  );
+  assertEqual(
+    selectPrimaryUrl({
+      addresses: [{ address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0' }],
+      port: 8080,
+      aliasActive: true,
+      aliasHostname: '',
+    }),
+    'http://[2001:db8::1]:8080/',
+  );
+  assertEqual(selectPrimaryUrl({ addresses, port: 70000 }), null);
 });
 
 test('parseIpRouteJson reads IPv4 and IPv6 default routes', () => {

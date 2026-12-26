@@ -32,9 +32,9 @@
 
 ## 6. QR code and mDNS alias
 
-- [ ] 6.1 Implement `src/qr.js` using `GnomeQR`/`GnomeQRGtk` to render a scannable QR code encoding the exact primary access URL, show a placeholder when stopped, update on URL changes, and show a QR error without hiding the textual URL on failure; verify the QR content decodes to the shown URL
-- [ ] 6.2 Implement `src/alias.js` DNS-label validation/normalization (`<alias>.local`), manage `avahi-publish-address -R <alias>.local <primary-address>` via `Gio.Subprocess` while running and enabled, withdraw on stop/disable/change/quit, and detect/report name collisions or missing Avahi while keeping the IP URL usable; add tests with a stub publisher and document manual verification against the real Avahi daemon
-- [ ] 6.3 Wire primary URL preference (active advertised alias URL, otherwise IP URL) so the address display and QR code update when alias, port, server state, or network address changes
+- [x] 6.1 Implement `src/qr.js` using `GnomeQR`/`GnomeQRGtk` to render a scannable QR code encoding the exact primary access URL, show a placeholder when stopped, update on URL changes, and show a QR error without hiding the textual URL on failure; verify the QR content decodes to the shown URL
+- [x] 6.2 Implement `src/alias.js` DNS-label validation/normalization (`<alias>.local`), manage `avahi-publish-address -R <alias>.local <primary-address>` via `Gio.Subprocess` while running and enabled, withdraw on stop/disable/change/quit, and detect/report name collisions or missing Avahi while keeping the IP URL usable; add tests with a stub publisher and document manual verification against the real Avahi daemon
+- [x] 6.3 Wire primary URL preference (active advertised alias URL, otherwise IP URL) so the address display and QR code update when alias, port, server state, or network address changes
 
 ## 7. Documentation, validation, and end-to-end verification
 

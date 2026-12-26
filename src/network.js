@@ -316,6 +316,27 @@ export function buildServerUrls(addresses, port) {
   return addresses.map((entry) => buildHttpUrl(entry.address, port));
 }
 
+export function selectPrimaryUrl({
+  addresses = [],
+  port,
+  aliasHostname = null,
+  aliasActive = false,
+} = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return null;
+  }
+  if (aliasActive && typeof aliasHostname === 'string' && aliasHostname.trim().length > 0) {
+    return buildHttpUrl(aliasHostname.trim(), port);
+  }
+  if (!Array.isArray(addresses)) {
+    return null;
+  }
+  const reachable = addresses.find(
+    (entry) => entry && typeof entry.address === 'string' && entry.address.length > 0,
+  );
+  return reachable ? buildHttpUrl(reachable.address, port) : null;
+}
+
 function runCommandSync(argv) {
   try {
     const process = Gio.Subprocess.new(
