@@ -138,6 +138,46 @@ test('validates a port number', () => {
 
 The runner at `tests/gjs/run.js` discovers all `*.test.js` files under `tests/gjs/`, runs them, prints a summary, and exits non-zero on failure. Run it with `bun run test:gjs`. GJS tests that need GTK or libadwaita widgets should keep GUI-independent logic in separate modules so unit tests can run headlessly in CI.
 
+### Manual Avahi alias verification
+
+The alias publisher is covered by unit tests with a stub publisher. To verify it against the real Avahi daemon and `avahi-publish-address` on the GNOME host:
+
+1. Confirm the daemon is running and the CLI is installed:
+
+   ```bash
+   systemctl is-active avahi-daemon
+   command -v avahi-publish-address
+   ```
+
+2. Start the app with `gjs -m src/main.js` (or run it through the project’s desktop launcher), choose a shared folder, enable the alias, enter a label such as `quickfiles`, and start the server. The access list and QR code should switch to `http://quickfiles.local:<port>/`.
+
+3. From another terminal or device on the same network, resolve and open the alias:
+
+   ```bash
+   avahi-resolve -4 -n quickfiles.local
+   curl -I http://quickfiles.local:8080/
+   ```
+
+   `avahi-resolve` should return the host’s primary IPv4 address and the HTTP request should reach the helper.
+
+4. Stop the server or switch the alias off. The advertisement should disappear:
+
+   ```bash
+   avahi-resolve -4 -n quickfiles.local
+   ```
+
+   The lookup should fail until the server is started with the alias enabled again.
+
+5. Verify collision handling by publishing the same name from another process or host with a different address, then enabling that alias in the app:
+
+   ```bash
+   avahi-publish-address -R quickfiles.local 192.0.2.10
+   ```
+
+   Avahi publishes the first registration; the app should report the name collision, withdraw its own publisher, and keep showing and using the IP-based URL and QR code.
+
+6. Optionally stop `avahi-daemon` temporarily (or run with the daemon unavailable) and start the server with an alias enabled. The app should report that Avahi is unavailable while the IP-based URL and QR code continue to work. Restore the daemon afterwards.
+
 ## Git hooks
 
 The repository includes hooks under `.githooks/`:

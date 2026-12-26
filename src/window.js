@@ -3,8 +3,10 @@ import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
+import { AliasManager, validateAlias } from './alias.js';
 import { HelperClient } from './helper-client.js';
-import { buildHttpUrl, NetworkWatcher } from './network.js';
+import { buildHttpUrl, NetworkWatcher, selectPrimaryUrl } from './network.js';
+import { QrDisplay } from './qr.js';
 
 export function parsePort(text) {
   const value = String(text ?? '').trim();
@@ -80,6 +82,8 @@ export class QuickFileServerWindow {
     webDir,
     helperClient = null,
     networkWatcher = null,
+    aliasManager = null,
+    qrDisplay = null,
   } = {}) {
     this._state = 'idle';
     this._folderPath = null;
@@ -87,6 +91,16 @@ export class QuickFileServerWindow {
     this._addresses = [];
     this._lastErrorCode = null;
     this._urlLabels = [];
+    this._primaryUrl = null;
+    this._aliasSnapshot = {
+      status: 'idle',
+      active: false,
+      alias: null,
+      hostname: null,
+      address: null,
+      error: null,
+    };
+    this._aliasDebounceId = 0;
     this._shutDown = false;
 
     this.window = new Adw.ApplicationWindow({
@@ -98,6 +112,14 @@ export class QuickFileServerWindow {
       this.shutdown();
       return false;
     });
+
+    this._aliasManager =
+      aliasManager ??
+      new AliasManager({
+        onChanged: (snapshot) => this._onAliasChanged(snapshot),
+      });
+    this._aliasSnapshot = this._aliasManager.snapshot ?? this._aliasSnapshot;
+    this._qrDisplay = qrDisplay ?? new QrDisplay();
 
     this._buildUi();
 
@@ -124,6 +146,10 @@ export class QuickFileServerWindow {
     return this._state;
   }
 
+  get primaryUrl() {
+    return this._primaryUrl;
+  }
+
   get aliasConfiguration() {
     return {
       enabled: this._aliasSwitch.get_active(),
@@ -140,7 +166,10 @@ export class QuickFileServerWindow {
       return;
     }
     this._shutDown = true;
+    this._clearAliasDebounce();
     this._networkWatcher.stop();
+    this._aliasManager.destroy();
+    this._qrDisplay.destroy();
     this._helperClient.destroy();
   }
 
@@ -260,6 +289,7 @@ export class QuickFileServerWindow {
     aliasLabel.set_mnemonic_widget(this._aliasSwitch);
     this._aliasSwitch.connect('notify::active', () => {
       this._updateAliasEntrySensitivity();
+      this._onAliasConfigChanged();
     });
     aliasToggleRow.append(aliasLabel);
     aliasToggleRow.append(this._aliasSwitch);
@@ -275,11 +305,22 @@ export class QuickFileServerWindow {
       sensitive: false,
     });
     this._aliasEntry.set_tooltip_text('Alias hostname without the .local suffix');
+    this._aliasEntry.connect('changed', () => this._onAliasTextChanged());
+    this._aliasEntry.connect('activate', () => this._flushAliasUpdate());
     const aliasSuffix = new Gtk.Label({ label: '.local' });
     aliasSuffix.add_css_class('dim-label');
     aliasEntryRow.append(this._aliasEntry);
     aliasEntryRow.append(aliasSuffix);
     section.append(aliasEntryRow);
+
+    this._aliasFeedbackLabel = new Gtk.Label({
+      label: '',
+      xalign: 0,
+      wrap: true,
+      visible: false,
+    });
+    this._aliasFeedbackLabel.add_css_class('error');
+    section.append(this._aliasFeedbackLabel);
 
     return section;
   }
@@ -339,6 +380,8 @@ export class QuickFileServerWindow {
     });
     this._noAddressLabel.add_css_class('dim-label');
     section.append(this._noAddressLabel);
+
+    section.append(this._qrDisplay.widget);
 
     return section;
   }
@@ -464,7 +507,104 @@ export class QuickFileServerWindow {
   _onAddressesChanged(addresses) {
     this._addresses = Array.isArray(addresses) ? addresses : [];
     if (this._state === 'running') {
+      this._updateAliasAdvertisement();
       this._renderUrls();
+    }
+  }
+
+  _onAliasChanged(snapshot) {
+    this._aliasSnapshot = snapshot ?? {
+      status: 'idle',
+      active: false,
+      alias: null,
+      hostname: null,
+      address: null,
+      error: null,
+    };
+    this._renderAliasFeedback();
+    if (this._state === 'running') {
+      this._renderUrls();
+    }
+  }
+
+  _onAliasConfigChanged() {
+    this._clearAliasDebounce();
+    this._renderAliasFeedback();
+    if (this._state === 'running') {
+      this._updateAliasAdvertisement();
+      this._renderUrls();
+    }
+  }
+
+  _onAliasTextChanged() {
+    this._renderAliasFeedback();
+    if (this._state !== 'running') {
+      return;
+    }
+    this._clearAliasDebounce();
+    this._aliasDebounceId = GLib.timeout_add(GLib.PRIORITY_DEFAULT, 250, () => {
+      this._aliasDebounceId = 0;
+      this._flushAliasUpdate();
+      return GLib.SOURCE_REMOVE;
+    });
+  }
+
+  _flushAliasUpdate() {
+    this._clearAliasDebounce();
+    this._renderAliasFeedback();
+    if (this._state === 'running') {
+      this._updateAliasAdvertisement();
+      this._renderUrls();
+    }
+  }
+
+  _clearAliasDebounce() {
+    if (this._aliasDebounceId !== 0) {
+      GLib.Source.remove(this._aliasDebounceId);
+      this._aliasDebounceId = 0;
+    }
+  }
+
+  _renderAliasFeedback() {
+    if (!this._aliasFeedbackLabel) {
+      return;
+    }
+    let message = '';
+    const configuration = this.aliasConfiguration;
+    if (configuration.enabled) {
+      const validation = validateAlias(configuration.alias);
+      if (!validation.valid) {
+        message = validation.error ?? '';
+      } else if (
+        this._state === 'running' &&
+        this._aliasSnapshot?.error &&
+        this._aliasSnapshot.error.code !== 'invalid-alias'
+      ) {
+        message = this._aliasSnapshot.error.message ?? '';
+      }
+    }
+
+    this._aliasFeedbackLabel.set_text(message);
+    this._aliasFeedbackLabel.set_visible(message.length > 0);
+  }
+
+  _updateAliasAdvertisement() {
+    if (!this._aliasManager || typeof this._aliasManager.update !== 'function') {
+      return;
+    }
+    const configuration = this.aliasConfiguration;
+    const primaryAddress =
+      this._addresses.length > 0 && typeof this._addresses[0]?.address === 'string'
+        ? this._addresses[0].address
+        : null;
+    const snapshot = this._aliasManager.update({
+      running: this._state === 'running',
+      enabled: configuration.enabled,
+      alias: configuration.alias,
+      address: primaryAddress,
+    });
+    if (snapshot) {
+      this._aliasSnapshot = snapshot;
     }
   }
 
@@ -508,6 +648,8 @@ export class QuickFileServerWindow {
     this._updateAliasEntrySensitivity();
 
     this._urlsHeading.set_visible(running);
+    this._updateAliasAdvertisement();
+    this._renderAliasFeedback();
     this._renderUrls();
   }
 
@@ -527,10 +669,35 @@ export class QuickFileServerWindow {
     this._urlsBox.set_visible(running);
     if (!running) {
       this._noAddressLabel.set_visible(false);
+      this._primaryUrl = null;
+      this._qrDisplay.update({ running: false, url: null });
       return;
     }
 
-    const urls = this._addresses.map((entry) => buildHttpUrl(entry.address, this._runningPort));
+    const aliasActive =
+      this._aliasSnapshot?.active === true &&
+      typeof this._aliasSnapshot.hostname === 'string' &&
+      this._aliasSnapshot.hostname.length > 0;
+    const aliasHostname = aliasActive ? this._aliasSnapshot.hostname : null;
+    const primaryUrl = selectPrimaryUrl({
+      addresses: this._addresses,
+      port: this._runningPort,
+      aliasHostname,
+      aliasActive,
+    });
+    this._primaryUrl = primaryUrl;
+
+    const urls = [];
+    if (aliasActive && aliasHostname) {
+      urls.push(buildHttpUrl(aliasHostname, this._runningPort));
+    }
+    for (const entry of this._addresses) {
+      const url = buildHttpUrl(entry.address, this._runningPort);
+      if (!urls.includes(url)) {
+        urls.push(url);
+      }
+    }
+
     this._noAddressLabel.set_visible(urls.length === 0);
 
     for (let index = 0; index < urls.length; index += 1) {
@@ -548,5 +715,7 @@ export class QuickFileServerWindow {
       this._urlsBox.append(label);
       this._urlLabels.push(label);
     }
+
+    this._qrDisplay.update({ running: true, url: primaryUrl });
   }
 }
