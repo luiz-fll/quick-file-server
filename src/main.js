@@ -5,7 +5,7 @@ import system from 'system';
 
 import { QuickFileServerWindow } from './window.js';
 
-const APPLICATION_ID = 'com.github.quickfileserver.QuickFileServer';
+const APPLICATION_ID = 'io.github.luiz_fll.QuickFileServer';
 
 function resolveApplicationPaths() {
   const sourceDir = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);

@@ -1,8 +1,8 @@
 ## 1. Identity, version, and trimmed helper build
 
-- [ ] 1.1 Change `APPLICATION_ID` in `src/main.js` from `com.github.quickfileserver.QuickFileServer` to `io.github.luiz_fll.QuickFileServer`, update any tests/docs referencing the old ID, and verify the app still launches from source with the new ID
-- [ ] 1.2 Set the release version to `0.1.0` in `package.json` and keep `.bun-version` and `packageManager` pinned to Bun 1.5.0
-- [ ] 1.3 Change `build:helper` in `package.json` to run `bun build --compile --trim helper/src/index.ts --outfile build/quick-file-server-helper`, verify the output size and startup, and run `HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper` successfully
+- [x] 1.1 Change `APPLICATION_ID` in `src/main.js` from `com.github.quickfileserver.QuickFileServer` to `io.github.luiz_fll.QuickFileServer`, update any tests/docs referencing the old ID, and verify the app still launches from source with the new ID
+- [x] 1.2 Set the release version to `0.1.0` in `package.json` and keep `.bun-version` and `packageManager` pinned to Bun 1.5.0
+- [x] 1.3 Change `build:helper` in `package.json` to run `bun build --compile --trim helper/src/index.ts --outfile build/quick-file-server-helper`, verify the output size and startup, and run `HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper` successfully
 
 ## 2. Sandbox-safe local address discovery
 
