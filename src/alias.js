@@ -1,7 +1,26 @@
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
-export const AVAHI_PUBLISH_ADDRESS = 'avahi-publish-address';
+import { inferAddressFamily } from './network.js';
+
+export const AVAHI_BUS_NAME = 'org.freedesktop.Avahi';
+export const AVAHI_SERVER_PATH = '/';
+export const AVAHI_SERVER_INTERFACE = 'org.freedesktop.Avahi.Server';
+export const AVAHI_ENTRY_GROUP_INTERFACE = 'org.freedesktop.Avahi.EntryGroup';
+
+export const AVAHI_IF_UNSPEC = -1;
+export const AVAHI_PROTO_UNSPEC = -1;
+export const AVAHI_PROTO_INET = 0;
+export const AVAHI_PROTO_INET6 = 1;
+export const AVAHI_PUBLISH_FLAGS = 0;
+
+export const AVAHI_ENTRY_GROUP_STATE = Object.freeze({
+  UNCOMMITTED: 0,
+  REGISTERING: 1,
+  ESTABLISHED: 2,
+  COLLISION: 3,
+  FAILURE: 4,
+});
 
 export function normalizeAlias(value) {
   if (value === null || value === undefined) {
@@ -61,14 +80,15 @@ export function validateAlias(value) {
   };
 }
 
-export function buildAliasArgs({ hostname, address }) {
-  if (typeof hostname !== 'string' || hostname.trim().length === 0) {
-    throw new RangeError('An alias hostname is required to advertise an alias.');
+export function protocolForAddress(address) {
+  const family = inferAddressFamily(String(address ?? '').trim());
+  if (family === 'IPv4') {
+    return AVAHI_PROTO_INET;
   }
-  if (typeof address !== 'string' || address.trim().length === 0) {
-    throw new RangeError('A network address is required to advertise an alias.');
+  if (family === 'IPv6') {
+    return AVAHI_PROTO_INET6;
   }
-  return [AVAHI_PUBLISH_ADDRESS, '-R', hostname.trim(), address.trim()];
+  return null;
 }
 
 export function classifyAvahiFailure(detail = '') {
@@ -81,7 +101,7 @@ export function classifyAvahiFailure(detail = '') {
     return 'alias-collision';
   }
   if (
-    /daemon (?:is )?not running|daemon connection failed|failed to (?:create|connect|contact).*(?:client|daemon|avahi)|failed to create client object|connection refused|avahi.*(?:unavailable|not available|not found)|no such file|not found|enoent|failed to connect to daemon/.test(
+    /daemon (?:is )?not running|daemon connection failed|failed to (?:create|connect|contact).*(?:client|daemon|avahi)|failed to create client object|connection refused|avahi.*(?:unavailable|not available|not found)|no such file|not found|enoent|failed to connect to daemon|service ?unknown|name ?has ?no ?owner|service ?not ?found|not provided by any|unknown service|no such name|access ?denied|accessdenied|not authorized|not permitted|permission denied|authentication failed|auth failed|no server|disconnected/.test(
       text,
     )
   ) {
@@ -113,177 +133,217 @@ export function formatAliasError(code, hostname, detail = '') {
 }
 
 function describeError(error) {
-  return error instanceof Error ? error.message : String(error);
+  if (error instanceof Error && typeof error.message === 'string' && error.message.length > 0) {
+    return error.message;
+  }
+  return String(error ?? '');
 }
 
-function isAvahiSpawnUnavailable(error) {
-  if (typeof error?.matches !== 'function') {
-    return false;
-  }
+function normalizeDetail(detail) {
+  return typeof detail === 'string' ? detail.trim() : String(detail ?? '').trim();
+}
+
+function isCancelled(cancellable) {
   try {
-    return (
-      error.matches(GLib.SpawnError, GLib.SpawnError.NOENT) ||
-      error.matches(GLib.SpawnError, GLib.SpawnError.ACCES)
-    );
+    return cancellable?.is_cancelled?.() === true;
   } catch {
     return false;
   }
 }
 
-function readLines(stream, cancellable, onLine, onClosed, onError) {
-  const dataStream = new Gio.DataInputStream({ base_stream: stream });
-  let finished = false;
+function cancelCancellable(cancellable) {
+  try {
+    cancellable?.cancel?.();
+  } catch {
+    // Ignore cancellation races with already-finished operations.
+  }
+}
 
-  const finish = () => {
-    if (finished) {
-      return;
+export function classifyAvahiError(error) {
+  if (error && typeof error.matches === 'function') {
+    try {
+      if (
+        error.matches(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) ||
+        error.matches(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER) ||
+        error.matches(Gio.DBusError, Gio.DBusError.NO_SERVER) ||
+        error.matches(Gio.DBusError, Gio.DBusError.ACCESS_DENIED) ||
+        error.matches(Gio.DBusError, Gio.DBusError.AUTH_FAILED) ||
+        error.matches(Gio.DBusError, Gio.DBusError.DISCONNECTED) ||
+        error.matches(Gio.DBusError, Gio.DBusError.TIMEOUT) ||
+        error.matches(Gio.DBusError, Gio.DBusError.TIMED_OUT)
+      ) {
+        return 'avahi-unavailable';
+      }
+    } catch {
+      // Fall back to textual classification below.
     }
-    finished = true;
-    onClosed();
-  };
+  }
+  return classifyAvahiFailure(describeError(error));
+}
 
-  const readNext = () => {
-    dataStream.read_line_async(GLib.PRIORITY_DEFAULT, cancellable, (source, result) => {
-      let line;
+export class AvahiDbusClient {
+  constructor({ connection = Gio.DBus.system } = {}) {
+    this._connection = connection;
+  }
+
+  _call({
+    objectPath,
+    interfaceName,
+    methodName,
+    parameters = null,
+    replyType = null,
+    cancellable = null,
+    timeoutMs = -1,
+  }) {
+    return new Promise((resolve, reject) => {
       try {
-        [line] = source.read_line_finish_utf8(result);
+        this._connection.call(
+          AVAHI_BUS_NAME,
+          objectPath,
+          interfaceName,
+          methodName,
+          parameters,
+          replyType,
+          Gio.DBusCallFlags.NONE,
+          timeoutMs,
+          cancellable,
+          (connection, result) => {
+            try {
+              resolve(connection.call_finish(result));
+            } catch (error) {
+              reject(error);
+            }
+          },
+        );
       } catch (error) {
-        if (cancellable.is_cancelled()) {
+        reject(error);
+      }
+    });
+  }
+
+  async entryGroupNew({ cancellable = null } = {}) {
+    const reply = await this._call({
+      objectPath: AVAHI_SERVER_PATH,
+      interfaceName: AVAHI_SERVER_INTERFACE,
+      methodName: 'EntryGroupNew',
+      replyType: new GLib.VariantType('(o)'),
+      cancellable,
+    });
+    const [entryGroupPath] = reply ? reply.deepUnpack() : [];
+    if (typeof entryGroupPath !== 'string' || entryGroupPath.length === 0) {
+      throw new Error('Avahi did not return a valid EntryGroup object path.');
+    }
+    return entryGroupPath;
+  }
+
+  async getNetworkInterfaceIndexByName(interfaceName, { cancellable = null } = {}) {
+    const name = typeof interfaceName === 'string' ? interfaceName.trim() : '';
+    if (name.length === 0) {
+      return AVAHI_IF_UNSPEC;
+    }
+    const reply = await this._call({
+      objectPath: AVAHI_SERVER_PATH,
+      interfaceName: AVAHI_SERVER_INTERFACE,
+      methodName: 'GetNetworkInterfaceIndexByName',
+      parameters: new GLib.Variant('(s)', [name]),
+      replyType: new GLib.VariantType('(i)'),
+      cancellable,
+    });
+    const [index] = reply ? reply.deepUnpack() : [];
+    return Number.isInteger(index) ? index : AVAHI_IF_UNSPEC;
+  }
+
+  subscribeStateChanged(objectPath, callback) {
+    if (typeof callback !== 'function') {
+      throw new TypeError('A callback is required to subscribe to Avahi entry group state.');
+    }
+    return this._connection.signal_subscribe(
+      AVAHI_BUS_NAME,
+      AVAHI_ENTRY_GROUP_INTERFACE,
+      'StateChanged',
+      objectPath,
+      null,
+      Gio.DBusSignalFlags.NONE,
+      (_connection, _senderName, _objectPath, _interfaceName, _signalName, parameters) => {
+        let state;
+        let error = '';
+        try {
+          const unpacked = parameters.deepUnpack();
+          state = Number(unpacked[0]);
+          error = typeof unpacked[1] === 'string' ? unpacked[1] : '';
+        } catch {
           return;
         }
-        onError(error);
-        finish();
-        return;
-      }
+        callback(state, error);
+      },
+    );
+  }
 
-      if (line === null || line === undefined) {
-        finish();
-        return;
-      }
-
-      onLine(line);
-      readNext();
-    });
-  };
-
-  readNext();
-  return dataStream;
-}
-
-export function spawnAliasPublisher(
-  argv,
-  {
-    onStdoutLine = () => {},
-    onStderrLine = () => {},
-    onExit = () => {},
-    onStreamError = () => {},
-  } = {},
-) {
-  const flags = Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE;
-  const launcher = new Gio.SubprocessLauncher({ flags });
-  launcher.setenv('LC_ALL', 'C', true);
-  const process = launcher.spawnv(argv);
-  const cancellable = new Gio.Cancellable();
-  let disposed = false;
-
-  const state = {
-    stdoutClosed: false,
-    stderrClosed: false,
-    exitInfo: null,
-    delivered: false,
-  };
-
-  const maybeDeliverExit = () => {
-    if (disposed || state.delivered) {
+  unsubscribeStateChanged(subscriptionId) {
+    if (subscriptionId === null || subscriptionId === undefined) {
       return;
     }
-    if (state.exitInfo === null || !state.stdoutClosed || !state.stderrClosed) {
-      return;
-    }
-    state.delivered = true;
-    onExit(state.exitInfo);
-  };
-
-  readLines(
-    process.get_stdout_pipe(),
-    cancellable,
-    onStdoutLine,
-    () => {
-      state.stdoutClosed = true;
-      maybeDeliverExit();
-    },
-    (error) => {
-      if (!disposed) {
-        onStreamError('stdout', error);
-      }
-    },
-  );
-
-  readLines(
-    process.get_stderr_pipe(),
-    cancellable,
-    onStderrLine,
-    () => {
-      state.stderrClosed = true;
-      maybeDeliverExit();
-    },
-    (error) => {
-      if (!disposed) {
-        onStreamError('stderr', error);
-      }
-    },
-  );
-
-  process.wait_async(null, (proc, result) => {
     try {
-      proc.wait_finish(result);
-      state.exitInfo = {
-        exited: proc.get_if_exited(),
-        exitStatus: proc.get_if_exited() ? proc.get_exit_status() : null,
-        signaled: proc.get_if_signaled(),
-        termSignal: proc.get_if_signaled() ? proc.get_term_sig() : null,
-      };
-    } catch (error) {
-      state.exitInfo = { error };
+      this._connection.signal_unsubscribe(subscriptionId);
+    } catch {
+      // Ignore unsubscribe races.
     }
-    maybeDeliverExit();
-  });
+  }
 
-  return {
-    argv,
-    terminate() {
-      try {
-        process.send_signal(15);
-      } catch {
-        // Ignore termination races with an already-exited process.
-      }
+  async addAddress(
+    entryGroupPath,
+    {
+      interfaceIndex = AVAHI_IF_UNSPEC,
+      protocol = AVAHI_PROTO_UNSPEC,
+      flags = AVAHI_PUBLISH_FLAGS,
+      hostname,
+      address,
     },
-    forceExit() {
-      try {
-        process.force_exit();
-      } catch {
-        // Ignore termination races with an already-exited process.
-      }
-    },
-    dispose() {
-      if (disposed) {
-        return;
-      }
-      disposed = true;
-      cancellable.cancel();
-    },
-  };
-}
+    { cancellable = null } = {},
+  ) {
+    const host = normalizeDetail(hostname);
+    const target = normalizeDetail(address);
+    if (host.length === 0) {
+      throw new RangeError('An alias hostname is required to advertise an alias.');
+    }
+    if (target.length === 0) {
+      throw new RangeError('A network address is required to advertise an alias.');
+    }
+    await this._call({
+      objectPath: entryGroupPath,
+      interfaceName: AVAHI_ENTRY_GROUP_INTERFACE,
+      methodName: 'AddAddress',
+      parameters: new GLib.Variant('(iiuss)', [interfaceIndex, protocol, flags, host, target]),
+      cancellable,
+    });
+  }
 
-function defaultScheduleTimeout(milliseconds, callback) {
-  return GLib.timeout_add(GLib.PRIORITY_DEFAULT, milliseconds, () => {
-    callback();
-    return GLib.SOURCE_REMOVE;
-  });
-}
+  async commit(entryGroupPath, { cancellable = null } = {}) {
+    await this._call({
+      objectPath: entryGroupPath,
+      interfaceName: AVAHI_ENTRY_GROUP_INTERFACE,
+      methodName: 'Commit',
+      cancellable,
+    });
+  }
 
-function defaultCancelTimeout(id) {
-  GLib.Source.remove(id);
+  async reset(entryGroupPath, { cancellable = null } = {}) {
+    await this._call({
+      objectPath: entryGroupPath,
+      interfaceName: AVAHI_ENTRY_GROUP_INTERFACE,
+      methodName: 'Reset',
+      cancellable,
+    });
+  }
+
+  async free(entryGroupPath, { cancellable = null } = {}) {
+    await this._call({
+      objectPath: entryGroupPath,
+      interfaceName: AVAHI_ENTRY_GROUP_INTERFACE,
+      methodName: 'Free',
+      cancellable,
+    });
+  }
 }
 
 function idleState() {
@@ -297,37 +357,19 @@ function idleState() {
   };
 }
 
-function describeExit(info, stderr) {
-  let message = '';
-  if (info?.error) {
-    message = `avahi-publish-address failed: ${describeError(info.error)}`;
-  } else if (info?.signaled) {
-    message = `avahi-publish-address was terminated by signal ${info.termSignal ?? 'unknown'}.`;
-  } else if (info?.exited && info.exitStatus !== 0) {
-    message = `avahi-publish-address exited with status ${info.exitStatus ?? 'unknown'}.`;
-  } else {
-    message = 'avahi-publish-address exited unexpectedly.';
-  }
-  const detail = typeof stderr === 'string' ? stderr.trim() : '';
-  return detail.length > 0 ? `${message}\n${detail}` : message;
-}
-
 export class AliasManager {
   constructor({
-    spawn = (argv, handlers) => spawnAliasPublisher(argv, handlers),
-    scheduleTimeout = defaultScheduleTimeout,
-    cancelTimeout = defaultCancelTimeout,
-    stopTimeoutMs = 1000,
+    client = null,
+    avahiClient = null,
+    createCancellable = () => new Gio.Cancellable(),
     onChanged = () => {},
   } = {}) {
-    this._spawn = spawn;
-    this._scheduleTimeout = scheduleTimeout;
-    this._cancelTimeout = cancelTimeout;
-    this._stopTimeoutMs = stopTimeoutMs;
+    this._client = client ?? avahiClient ?? new AvahiDbusClient();
+    this._createCancellable = createCancellable;
     this._onChanged = onChanged;
 
     this._state = idleState();
-    this._process = null;
+    this._currentEntry = null;
     this._currentTarget = null;
     this._generation = 0;
     this._lastAttemptKey = null;
@@ -346,7 +388,13 @@ export class AliasManager {
     return this._state.active;
   }
 
-  update({ running = false, enabled = false, alias = '', address = null } = {}) {
+  update({
+    running = false,
+    enabled = false,
+    alias = '',
+    address = null,
+    interfaceName = null,
+  } = {}) {
     if (this._destroyed) {
       return this.snapshot;
     }
@@ -368,11 +416,16 @@ export class AliasManager {
         const normalizedAddress =
           typeof address === 'string' && address.trim().length > 0 ? address.trim() : null;
         if (normalizedAddress) {
+          const normalizedInterface =
+            typeof interfaceName === 'string' && interfaceName.trim().length > 0
+              ? interfaceName.trim()
+              : '';
           target = {
             alias: validation.alias,
             hostname: validation.hostname,
             address: normalizedAddress,
-            key: `${validation.hostname}|${normalizedAddress}`,
+            interfaceName: normalizedInterface,
+            key: `${validation.hostname}|${normalizedAddress}|${normalizedInterface}`,
           };
         }
       }
@@ -399,11 +452,7 @@ export class AliasManager {
       return this.snapshot;
     }
 
-    if (
-      this._process &&
-      this._currentTarget?.key === target.key &&
-      this._state.status === 'active'
-    ) {
+    if (this._currentTarget?.key === target.key && !this._currentEntry?.stopping) {
       return this.snapshot;
     }
 
@@ -427,97 +476,143 @@ export class AliasManager {
   }
 
   _launch(target) {
-    const generation = ++this._generation;
-    this._currentTarget = target;
-
     const entry = {
-      handle: null,
-      generation,
+      generation: 0,
       target,
+      client: this._client,
+      cancellable: this._createCancellable(),
       stopping: false,
-      exited: false,
-      timerId: null,
-      stderr: '',
+      groupPath: null,
+      subscriptionId: null,
+      disposeStarted: false,
     };
+    const generation = ++this._generation;
+    entry.generation = generation;
+    this._currentTarget = target;
+    this._currentEntry = entry;
+    this._setState(idleState());
+    void this._publishEntry(entry);
+  }
 
-    const failFromDetail = (detail, forcedCode = null) => {
-      if (entry.generation !== this._generation || this._process !== entry) {
+  _isCurrentEntry(entry) {
+    return (
+      !this._destroyed &&
+      this._currentEntry === entry &&
+      entry.generation === this._generation &&
+      !entry.stopping
+    );
+  }
+
+  async _publishEntry(entry) {
+    const { client, target, cancellable } = entry;
+    try {
+      const protocol = protocolForAddress(target.address);
+      if (protocol === null) {
+        this._fail(entry, `Unsupported network address: ${target.address}`);
         return;
       }
-      this._fail(entry, detail, forcedCode);
-    };
 
-    let handle;
-    try {
-      handle = this._spawn(targetArgv(target), {
-        onStdoutLine: () => {},
-        onStderrLine: (line) => {
-          if (entry.generation !== this._generation) {
-            return;
-          }
-          entry.stderr = entry.stderr.length > 0 ? `${entry.stderr}\n${line}` : String(line ?? '');
-          const classified = classifyAvahiFailure(line);
-          if (classified === 'alias-collision' || classified === 'avahi-unavailable') {
-            failFromDetail(entry.stderr, classified);
-          }
-        },
-        onExit: (info) => {
-          this._cleanupEntry(entry);
-          if (entry.generation !== this._generation || entry.stopping || this._process !== entry) {
-            return;
-          }
-          const detail = describeExit(info, entry.stderr);
-          failFromDetail(detail);
-        },
-        onStreamError: (_stream, error) => {
-          failFromDetail(`Could not read avahi-publish-address output: ${describeError(error)}`);
-        },
+      const entryGroupPath = await client.entryGroupNew({ cancellable });
+      if (typeof entryGroupPath !== 'string' || entryGroupPath.length === 0) {
+        throw new Error('Avahi did not return an EntryGroup object path.');
+      }
+      entry.groupPath = entryGroupPath;
+      if (!this._isCurrentEntry(entry)) {
+        this._disposeEntryGroup(entry);
+        return;
+      }
+
+      entry.subscriptionId = client.subscribeStateChanged(entryGroupPath, (state, error) => {
+        this._handleEntryGroupState(entry, state, error);
       });
+
+      let interfaceIndex = AVAHI_IF_UNSPEC;
+      if (target.interfaceName.length > 0) {
+        try {
+          const resolved = await client.getNetworkInterfaceIndexByName(target.interfaceName, {
+            cancellable,
+          });
+          if (Number.isInteger(resolved) && resolved >= 0) {
+            interfaceIndex = resolved;
+          }
+        } catch {
+          if (!this._isCurrentEntry(entry) || isCancelled(cancellable)) {
+            return;
+          }
+          interfaceIndex = AVAHI_IF_UNSPEC;
+        }
+      }
+      if (!this._isCurrentEntry(entry)) {
+        return;
+      }
+
+      await client.addAddress(
+        entryGroupPath,
+        {
+          interfaceIndex,
+          protocol,
+          flags: AVAHI_PUBLISH_FLAGS,
+          hostname: target.hostname,
+          address: target.address,
+        },
+        { cancellable },
+      );
+      if (!this._isCurrentEntry(entry)) {
+        return;
+      }
+
+      await client.commit(entryGroupPath, { cancellable });
     } catch (error) {
+      if (!this._isCurrentEntry(entry) || isCancelled(cancellable)) {
+        return;
+      }
       const detail = describeError(error);
-      this._setErrorState(
-        target,
-        detail,
-        isAvahiSpawnUnavailable(error) ? 'avahi-unavailable' : classifyAvahiFailure(detail),
-      );
+      this._fail(entry, detail, classifyAvahiError(error));
+    }
+  }
+
+  _handleEntryGroupState(entry, state, error) {
+    if (!this._isCurrentEntry(entry)) {
       return;
     }
-
-    if (!handle) {
-      this._setErrorState(
-        target,
-        'avahi-publish-address could not be started.',
-        'alias-publish-failed',
-      );
+    const numericState = Number(state);
+    if (numericState === AVAHI_ENTRY_GROUP_STATE.ESTABLISHED) {
+      this._setState({
+        status: 'active',
+        active: true,
+        alias: entry.target.alias,
+        hostname: entry.target.hostname,
+        address: entry.target.address,
+        error: null,
+      });
       return;
     }
-
-    entry.handle = handle;
-    this._process = entry;
-    this._setState({
-      status: 'active',
-      active: true,
-      alias: target.alias,
-      hostname: target.hostname,
-      address: target.address,
-      error: null,
-    });
+    if (numericState === AVAHI_ENTRY_GROUP_STATE.COLLISION) {
+      const detail = normalizeDetail(error) || 'Local name collision.';
+      this._fail(entry, detail, 'alias-collision');
+      return;
+    }
+    if (numericState === AVAHI_ENTRY_GROUP_STATE.FAILURE) {
+      const detail = normalizeDetail(error) || 'Avahi failed to publish the alias.';
+      this._fail(entry, detail, classifyAvahiFailure(detail));
+    }
   }
 
   _fail(entry, detail, forcedCode = null) {
+    if (!this._isCurrentEntry(entry)) {
+      return;
+    }
     const target = entry.target;
-    this._process = null;
+    this._currentEntry = null;
     this._currentTarget = null;
     this._generation += 1;
-    if (!entry.exited) {
-      this._stopEntry(entry);
-    }
+    this._withdrawEntry(entry);
     const code = forcedCode ?? classifyAvahiFailure(detail);
     this._setErrorState(target, detail, code);
   }
 
   _setErrorState(target, detail, code) {
-    const detailText = typeof detail === 'string' ? detail.trim() : String(detail ?? '').trim();
+    const detailText = normalizeDetail(detail);
     this._setState({
       status: 'error',
       active: false,
@@ -535,48 +630,52 @@ export class AliasManager {
   }
 
   _withdraw() {
-    const entry = this._process;
-    this._process = null;
+    const entry = this._currentEntry;
+    this._currentEntry = null;
     this._currentTarget = null;
     this._generation += 1;
-    if (entry && !entry.exited) {
-      this._stopEntry(entry);
+    if (entry) {
+      this._withdrawEntry(entry);
     }
   }
 
-  _stopEntry(entry) {
+  _withdrawEntry(entry) {
     if (entry.stopping) {
       return;
     }
     entry.stopping = true;
-    try {
-      entry.handle?.terminate();
-    } catch {
-      // Ignore termination races with an already-exited publisher.
-    }
-    entry.timerId = this._scheduleTimeout(this._stopTimeoutMs, () => {
-      entry.timerId = null;
-      if (!entry.exited) {
-        try {
-          entry.handle?.forceExit();
-        } catch {
-          // Ignore forced termination races.
-        }
+    cancelCancellable(entry.cancellable);
+    if (entry.subscriptionId !== null && entry.client) {
+      try {
+        entry.client.unsubscribeStateChanged(entry.subscriptionId);
+      } catch {
+        // Ignore unsubscribe races.
       }
-    });
+      entry.subscriptionId = null;
+    }
+    this._disposeEntryGroup(entry);
   }
 
-  _cleanupEntry(entry) {
-    entry.exited = true;
-    if (entry.timerId !== null) {
-      this._cancelTimeout(entry.timerId);
-      entry.timerId = null;
+  _disposeEntryGroup(entry) {
+    if (entry.disposeStarted || !entry.groupPath || !entry.client) {
+      return;
     }
-    try {
-      entry.handle?.dispose?.();
-    } catch {
-      // Ignore disposal races.
-    }
+    entry.disposeStarted = true;
+    const entryGroupPath = entry.groupPath;
+    entry.groupPath = null;
+    const cancellable = this._createCancellable();
+    void (async () => {
+      try {
+        await entry.client.reset(entryGroupPath, { cancellable });
+      } catch {
+        // Ignore reset failures while withdrawing an advertisement.
+      }
+      try {
+        await entry.client.free(entryGroupPath, { cancellable });
+      } catch {
+        // Ignore free failures while withdrawing an advertisement.
+      }
+    })();
   }
 
   _setState(next) {
@@ -594,10 +693,6 @@ export class AliasManager {
     this._state = next;
     this._onChanged(this.snapshot);
   }
-}
-
-function targetArgv(target) {
-  return buildAliasArgs({ hostname: target.hostname, address: target.address });
 }
 
 export { AliasManager as AliasPublisher };

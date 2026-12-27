@@ -610,15 +610,25 @@ export class QuickFileServerWindow {
       return;
     }
     const configuration = this.aliasConfiguration;
-    const primaryAddress =
-      this._addresses.length > 0 && typeof this._addresses[0]?.address === 'string'
-        ? this._addresses[0].address
+    const primaryEntry =
+      this._addresses.length > 0 &&
+      typeof this._addresses[0]?.address === 'string' &&
+      this._addresses[0].address.trim().length > 0
+        ? this._addresses[0]
+        : null;
+    const primaryAddress = primaryEntry ? primaryEntry.address.trim() : null;
+    const interfaceName =
+      primaryEntry &&
+      typeof primaryEntry.interfaceName === 'string' &&
+      primaryEntry.interfaceName.trim().length > 0
+        ? primaryEntry.interfaceName.trim()
         : null;
     const snapshot = this._aliasManager.update({
       running: this._state === 'running',
       enabled: configuration.enabled,
       alias: configuration.alias,
       address: primaryAddress,
+      interfaceName,
     });
     if (snapshot) {
       this._aliasSnapshot = snapshot;

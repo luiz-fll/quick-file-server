@@ -141,6 +141,7 @@ test('window address refresh keeps alias and primary URL state in sync', () => {
   QuickFileServerWindow.prototype._updateAliasAdvertisement.call(aliasWindow);
   assertEqual(aliasRequests.length, 1);
   assertEqual(aliasRequests[0].address, '10.0.0.9');
+  assertEqual(aliasRequests[0].interfaceName, 'wlan0');
   assertEqual(aliasRequests[0].running, true);
   assertEqual(aliasWindow._aliasSnapshot.address, '10.0.0.9');
   assertEqual(
