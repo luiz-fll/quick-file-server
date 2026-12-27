@@ -1,6 +1,6 @@
 {
   "name": "quick-file-server",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Share a folder over local HTTP with a native GNOME desktop app and browser UI.",
   "license": "GPL-3.0-or-later",
@@ -12,7 +12,7 @@
   "scripts": {
     "build": "bun run build:web && bun run build:helper",
     "build:web": "vite build --config helper/web/vite.config.ts",
-    "build:helper": "bun build --compile helper/src/index.ts --outfile build/quick-file-server-helper",
+    "build:helper": "bun build --compile --trim helper/src/index.ts --outfile build/quick-file-server-helper",
     "test": "bun run test:helper && bun run test:gjs",
     "test:helper": "bun test tests/helper --pass-with-no-tests",
     "test:gjs": "gjs -m tests/gjs/run.js",
