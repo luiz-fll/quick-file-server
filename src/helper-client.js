@@ -3,6 +3,40 @@ import GLib from 'gi://GLib';
 
 const STDERR_LIMIT = 4000;
 
+function isValidRequestId(id) {
+  return (
+    (typeof id === 'string' && id.length > 0) || (typeof id === 'number' && Number.isFinite(id))
+  );
+}
+
+function parseAddressEntry(entry) {
+  if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) {
+    return null;
+  }
+  if (typeof entry.address !== 'string' || entry.address.length === 0) {
+    return null;
+  }
+  if (entry.family !== 'IPv4' && entry.family !== 'IPv6') {
+    return null;
+  }
+  if (entry.interfaceName !== undefined && typeof entry.interfaceName !== 'string') {
+    return null;
+  }
+  if (entry.isDefaultRoute !== undefined && typeof entry.isDefaultRoute !== 'boolean') {
+    return null;
+  }
+
+  const address = {
+    address: entry.address,
+    family: entry.family,
+    interfaceName: typeof entry.interfaceName === 'string' ? entry.interfaceName : '',
+  };
+  if (typeof entry.isDefaultRoute === 'boolean') {
+    address.isDefaultRoute = entry.isDefaultRoute;
+  }
+  return address;
+}
+
 export function buildHelperArgs({ helperPath, rootDir, port, webDir }) {
   return [helperPath, '--root', rootDir, '--port', String(port), '--web-dir', webDir];
 }
@@ -36,13 +70,49 @@ export function parseHelperLine(line) {
   }
 
   if (parsed.type === 'error') {
+    if (parsed.id !== undefined && !isValidRequestId(parsed.id)) {
+      return { type: 'invalid', message: `Helper sent an error with an invalid id: ${trimmed}` };
+    }
     const code =
       typeof parsed.code === 'string' && parsed.code.length > 0 ? parsed.code : 'helper-error';
     const message =
       typeof parsed.message === 'string' && parsed.message.length > 0
         ? parsed.message
         : 'The helper process reported an error.';
-    return { type: 'error', code, message };
+    return {
+      type: 'error',
+      ...(parsed.id !== undefined ? { id: parsed.id } : {}),
+      code,
+      message,
+    };
+  }
+
+  if (parsed.type === 'addresses') {
+    if (!isValidRequestId(parsed.id)) {
+      return {
+        type: 'invalid',
+        message: `Helper sent an address response without a valid id: ${trimmed}`,
+      };
+    }
+    if (!Array.isArray(parsed.addresses)) {
+      return {
+        type: 'invalid',
+        message: `Helper sent an address response without an address list: ${trimmed}`,
+      };
+    }
+
+    const addresses = [];
+    for (const entry of parsed.addresses) {
+      const address = parseAddressEntry(entry);
+      if (address === null) {
+        return {
+          type: 'invalid',
+          message: `Helper sent an invalid address entry: ${trimmed}`,
+        };
+      }
+      addresses.push(address);
+    }
+    return { type: 'addresses', id: parsed.id, addresses };
   }
 
   return { type: 'invalid', message: `Unknown helper message: ${trimmed}` };
@@ -187,15 +257,28 @@ export function spawnHelperProcess(
     maybeDeliverExit();
   });
 
+  let stdinClosed = false;
   return {
     closeStdin() {
-      if (!stdin) {
+      if (!stdin || stdinClosed) {
         return;
       }
+      stdinClosed = true;
       try {
         stdin.close(null);
       } catch {
         // The pipe may already be closed if the helper exited.
+      }
+    },
+    writeLine(line) {
+      if (!stdin || stdinClosed) {
+        return false;
+      }
+      try {
+        stdin.write_all(new TextEncoder().encode(`${line}\n`), null);
+        return true;
+      } catch {
+        return false;
       }
     },
     terminate() {
@@ -220,6 +303,12 @@ export function spawnHelperProcess(
       cancellable.cancel();
     },
   };
+}
+
+function createRequestError(code, message) {
+  const error = new Error(message);
+  error.code = code;
+  return error;
 }
 
 function defaultScheduleTimeout(milliseconds, callback) {
@@ -266,6 +355,8 @@ export class HelperClient {
     this._stderr = '';
     this._lastError = null;
     this._destroyed = false;
+    this._pendingRequests = new Map();
+    this._nextRequestId = 1;
   }
 
   get state() {
@@ -328,17 +419,77 @@ export class HelperClient {
     return true;
   }
 
+  listAddresses() {
+    if (this._destroyed) {
+      return Promise.reject(
+        createRequestError('helper-destroyed', 'The helper client has been destroyed.'),
+      );
+    }
+    if (this._state !== 'running') {
+      return Promise.reject(
+        createRequestError('helper-not-running', 'The helper process is not ready.'),
+      );
+    }
+    const handle = this._process;
+    if (!handle || typeof handle.writeLine !== 'function') {
+      return Promise.reject(
+        createRequestError('helper-io-error', 'Could not send a request to the helper process.'),
+      );
+    }
+
+    const id = this._nextRequestId;
+    this._nextRequestId += 1;
+    const line = JSON.stringify({ type: 'list-addresses', id });
+
+    return new Promise((resolve, reject) => {
+      const pending = { resolve, reject };
+      this._pendingRequests.set(id, pending);
+
+      let wrote = false;
+      try {
+        wrote = handle.writeLine(line);
+      } catch (error) {
+        wrote = false;
+        if (this._pendingRequests.get(id) === pending) {
+          this._pendingRequests.delete(id);
+          reject(
+            createRequestError(
+              'helper-io-error',
+              `Could not send address request to the helper: ${describeError(error)}`,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (wrote === false && this._pendingRequests.get(id) === pending) {
+        this._pendingRequests.delete(id);
+        reject(
+          createRequestError('helper-io-error', 'Could not send address request to the helper.'),
+        );
+      }
+    });
+  }
+
   stop() {
     if (this._state === 'stopping') {
       return;
     }
     if (this._state !== 'starting' && this._state !== 'running') {
+      this._rejectPendingRequests(
+        'helper-stopped',
+        'The helper process was stopped before completing the request.',
+      );
       if (this._process) {
         this._shutdownProcess(this._generation);
       }
       return;
     }
 
+    this._rejectPendingRequests(
+      'helper-stopped',
+      'The helper process was stopped before completing the request.',
+    );
     const generation = this._generation;
     this._setState('stopping');
     this._shutdownProcess(generation);
@@ -351,6 +502,10 @@ export class HelperClient {
     this._destroyed = true;
     this._generation += 1;
     this._clearStopTimer();
+    this._rejectPendingRequests(
+      'helper-destroyed',
+      'The helper client was destroyed before completing the request.',
+    );
 
     const handle = this._process;
     this._process = null;
@@ -406,7 +561,26 @@ export class HelperClient {
       return;
     }
 
+    if (message.type === 'addresses') {
+      const pending = this._pendingRequests.get(message.id);
+      if (!pending) {
+        return;
+      }
+      this._pendingRequests.delete(message.id);
+      pending.resolve(message.addresses);
+      return;
+    }
+
     if (message.type === 'error') {
+      if (message.id !== undefined) {
+        const pending = this._pendingRequests.get(message.id);
+        if (!pending) {
+          return;
+        }
+        this._pendingRequests.delete(message.id);
+        pending.reject(createRequestError(message.code, message.message));
+        return;
+      }
       if (this._state === 'error') {
         return;
       }
@@ -442,6 +616,17 @@ export class HelperClient {
       return;
     }
 
+    if (this._state === 'stopping') {
+      this._rejectPendingRequests(
+        'helper-stopped',
+        'The helper process stopped before completing the request.',
+      );
+    } else if (this._state === 'starting' || this._state === 'running') {
+      const message = describeExitFailure(info, this._stderr);
+      this._lastError = { code: 'helper-exited', message };
+      this._rejectPendingRequests('helper-exited', message);
+    }
+
     const handle = this._process;
     this._process = null;
     this._clearStopTimer();
@@ -472,6 +657,7 @@ export class HelperClient {
       return;
     }
     this._lastError = { code, message };
+    this._rejectPendingRequests(code, message);
     this._setState('error');
     this._shutdownProcess(generation);
     this._onError(this._lastError);
@@ -514,6 +700,10 @@ export class HelperClient {
 
   _abandonCurrentProcess() {
     this._clearStopTimer();
+    this._rejectPendingRequests(
+      'helper-restarted',
+      'The helper process was restarted before completing the request.',
+    );
     const handle = this._process;
     this._process = null;
     this._generation += 1;
@@ -534,6 +724,17 @@ export class HelperClient {
       handle.dispose();
     } catch {
       // Ignore stale process cleanup failures.
+    }
+  }
+
+  _rejectPendingRequests(code, message) {
+    if (this._pendingRequests.size === 0) {
+      return;
+    }
+    const pending = Array.from(this._pendingRequests.values());
+    this._pendingRequests.clear();
+    for (const request of pending) {
+      request.reject(createRequestError(code, message));
     }
   }
 

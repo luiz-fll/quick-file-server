@@ -10,11 +10,25 @@ function createFakeProcess(args, handlers) {
   return {
     args,
     handlers,
+    writes: [],
+    writeLineResult: true,
+    writeLineError: null,
     calls: {
       closeStdin: 0,
       terminate: 0,
       forceExit: 0,
       dispose: 0,
+      writeLine: 0,
+    },
+    writeLine(line) {
+      this.calls.writeLine += 1;
+      if (this.writeLineError) {
+        throw this.writeLineError;
+      }
+      if (this.writeLineResult) {
+        this.writes.push(line);
+      }
+      return this.writeLineResult;
     },
     closeStdin() {
       this.calls.closeStdin += 1;
@@ -357,4 +371,216 @@ test('HelperClient destroy terminates the helper and suppresses late callbacks',
   assertEqual(events.stopped, 0);
   assertEqual(events.errors.length, 0);
   assertEqual(client.start({ rootDir: '/srv/share', port: 8080 }), false);
+});
+
+async function assertRejectsWithCode(promise, expectedCode) {
+  let caught = null;
+  try {
+    await promise;
+  } catch (error) {
+    caught = error;
+  }
+  assert(caught !== null, `Expected rejection with code ${expectedCode}`);
+  assertEqual(caught.code, expectedCode);
+  return caught;
+}
+
+test('parseHelperLine parses address responses and targeted errors', () => {
+  assertDeepEqual(
+    parseHelperLine(
+      JSON.stringify({
+        type: 'addresses',
+        id: 7,
+        addresses: [
+          {
+            address: '192.168.1.20',
+            family: 'IPv4',
+            interfaceName: 'enp1s0',
+            isDefaultRoute: true,
+          },
+          { address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0' },
+        ],
+      }),
+    ),
+    {
+      type: 'addresses',
+      id: 7,
+      addresses: [
+        {
+          address: '192.168.1.20',
+          family: 'IPv4',
+          interfaceName: 'enp1s0',
+          isDefaultRoute: true,
+        },
+        { address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0' },
+      ],
+    },
+  );
+
+  assertDeepEqual(
+    parseHelperLine(
+      '{"type":"error","id":"req-1","code":"invalid-request","message":"Bad request"}',
+    ),
+    {
+      type: 'error',
+      id: 'req-1',
+      code: 'invalid-request',
+      message: 'Bad request',
+    },
+  );
+
+  for (const invalid of [
+    { type: 'addresses', addresses: [] },
+    { type: 'addresses', id: 1, addresses: {} },
+    { type: 'addresses', id: 1, addresses: [{}] },
+    { type: 'addresses', id: 1, addresses: [{ address: '10.0.0.1', family: 'bad' }] },
+    {
+      type: 'addresses',
+      id: 1,
+      addresses: [{ address: '10.0.0.1', family: 'IPv4', isDefaultRoute: 'yes' }],
+    },
+  ]) {
+    const parsed = parseHelperLine(JSON.stringify(invalid));
+    assertEqual(parsed.type, 'invalid');
+  }
+});
+
+test('HelperClient listAddresses sends ids and correlates out-of-order responses', async () => {
+  const { client, processes } = createTestClient();
+  client.start({ rootDir: '/srv/share', port: 8080 });
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+
+  const firstPromise = client.listAddresses();
+  const secondPromise = client.listAddresses();
+  assertDeepEqual(
+    processes[0].writes.map((line) => JSON.parse(line)),
+    [
+      { type: 'list-addresses', id: 1 },
+      { type: 'list-addresses', id: 2 },
+    ],
+  );
+
+  processes[0].handlers.onStdoutLine(
+    JSON.stringify({
+      type: 'addresses',
+      id: 2,
+      addresses: [{ address: '10.0.0.2', family: 'IPv4', interfaceName: 'wlan0' }],
+    }),
+  );
+  processes[0].handlers.onStdoutLine(
+    JSON.stringify({
+      type: 'addresses',
+      id: 1,
+      addresses: [
+        {
+          address: '192.168.1.2',
+          family: 'IPv4',
+          interfaceName: 'enp1s0',
+          isDefaultRoute: true,
+        },
+      ],
+    }),
+  );
+
+  assertDeepEqual(await firstPromise, [
+    {
+      address: '192.168.1.2',
+      family: 'IPv4',
+      interfaceName: 'enp1s0',
+      isDefaultRoute: true,
+    },
+  ]);
+  assertDeepEqual(await secondPromise, [
+    { address: '10.0.0.2', family: 'IPv4', interfaceName: 'wlan0' },
+  ]);
+
+  processes[0].handlers.onStdoutLine(
+    JSON.stringify({
+      type: 'addresses',
+      id: 999,
+      addresses: [{ address: '172.16.0.1', family: 'IPv4', interfaceName: 'eth9' }],
+    }),
+  );
+  assertEqual(client.state, 'running');
+});
+
+test('HelperClient rejects targeted request errors without failing the helper', async () => {
+  const { client, events, processes } = createTestClient();
+  client.start({ rootDir: '/srv/share', port: 8080 });
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+
+  const requestPrompt = client.listAddresses();
+  processes[0].handlers.onStdoutLine(
+    JSON.stringify({
+      type: 'error',
+      id: 1,
+      code: 'address-enumeration-failed',
+      message: 'Could not enumerate addresses',
+    }),
+  );
+
+  const error = await assertRejectsWithCode(requestPrompt, 'address-enumeration-failed');
+  assert(error.message.includes('Could not enumerate addresses'));
+  assertEqual(client.state, 'running');
+  assertEqual(events.errors.length, 0);
+
+  const nextPrompt = client.listAddresses();
+  assertEqual(JSON.parse(processes[0].writes[1]).id, 2);
+  processes[0].handlers.onStdoutLine('{"type":"addresses","id":2,"addresses":[]}');
+  assertDeepEqual(await nextPrompt, []);
+});
+
+test('HelperClient rejects address requests on helper state and write failures', async () => {
+  const { client, processes } = createTestClient();
+  await assertRejectsWithCode(client.listAddresses(), 'helper-not-running');
+
+  client.start({ rootDir: '/srv/share', port: 8080 });
+  await assertRejectsWithCode(client.listAddresses(), 'helper-not-running');
+
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+  processes[0].writeLineResult = false;
+  await assertRejectsWithCode(client.listAddresses(), 'helper-io-error');
+
+  processes[0].writeLineResult = true;
+  processes[0].writeLineError = new Error('pipe broken');
+  const thrown = await assertRejectsWithCode(client.listAddresses(), 'helper-io-error');
+  assert(thrown.message.includes('pipe broken'));
+  assertEqual(client.state, 'running');
+
+  processes[0].writeLineError = null;
+  const request = client.listAddresses();
+  assertEqual(JSON.parse(processes[0].writes[0]).id, 3);
+  processes[0].handlers.onStdoutLine('{"type":"addresses","id":3,"addresses":[]}');
+  assertDeepEqual(await request, []);
+});
+
+test('HelperClient clears pending address requests on stop, exit, and destroy', async () => {
+  const stopped = createTestClient();
+  stopped.client.start({ rootDir: '/srv/share', port: 8080 });
+  stopped.processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+  const stopRequest = stopped.client.listAddresses();
+  stopped.client.stop();
+  await assertRejectsWithCode(stopRequest, 'helper-stopped');
+
+  const exited = createTestClient();
+  exited.client.start({ rootDir: '/srv/share', port: 8080 });
+  exited.processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+  const exitRequest = exited.client.listAddresses();
+  exited.processes[0].handlers.onStderrLine('crashed');
+  exited.processes[0].handlers.onExit({
+    exited: true,
+    exitStatus: 3,
+    signaled: false,
+    termSignal: null,
+  });
+  const exitError = await assertRejectsWithCode(exitRequest, 'helper-exited');
+  assert(exitError.message.includes('exit status 3'));
+  assert(exitError.message.includes('crashed'));
+
+  const destroyed = createTestClient();
+  destroyed.client.start({ rootDir: '/srv/share', port: 8080 });
+  destroyed.processes[0].handlers.onStdoutLine('{"type":"ready","port":8080}');
+  const destroyRequest = destroyed.client.listAddresses();
+  destroyed.client.destroy();
+  await assertRejectsWithCode(destroyRequest, 'helper-destroyed');
 });

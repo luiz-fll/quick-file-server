@@ -5,7 +5,12 @@ import Gtk from 'gi://Gtk?version=4.0';
 
 import { AliasManager, validateAlias } from './alias.js';
 import { HelperClient } from './helper-client.js';
-import { buildHttpUrl, NetworkWatcher, selectPrimaryUrl } from './network.js';
+import {
+  buildAccessUrls,
+  enumerateLocalAddresses,
+  NetworkWatcher,
+  selectPrimaryUrl,
+} from './network.js';
 import { QrDisplay } from './qr.js';
 
 export function parsePort(text) {
@@ -137,6 +142,7 @@ export class QuickFileServerWindow {
       networkWatcher ??
       new NetworkWatcher({
         onChanged: (addresses) => this._onAddressesChanged(addresses),
+        enumerate: () => this._enumerateAddresses(),
       });
 
     this._applyState('idle', { status: 'Stopped' });
@@ -478,6 +484,17 @@ export class QuickFileServerWindow {
     this._helperClient.stop();
   }
 
+  _enumerateAddresses() {
+    return enumerateLocalAddresses({
+      listAddresses: () => {
+        if (!this._helperClient || typeof this._helperClient.listAddresses !== 'function') {
+          throw new Error('Helper address discovery is unavailable.');
+        }
+        return this._helperClient.listAddresses();
+      },
+    });
+  }
+
   _onHelperReady(port) {
     if (this._state !== 'starting') {
       return;
@@ -687,16 +704,12 @@ export class QuickFileServerWindow {
     });
     this._primaryUrl = primaryUrl;
 
-    const urls = [];
-    if (aliasActive && aliasHostname) {
-      urls.push(buildHttpUrl(aliasHostname, this._runningPort));
-    }
-    for (const entry of this._addresses) {
-      const url = buildHttpUrl(entry.address, this._runningPort);
-      if (!urls.includes(url)) {
-        urls.push(url);
-      }
-    }
+    const urls = buildAccessUrls({
+      addresses: this._addresses,
+      port: this._runningPort,
+      aliasHostname,
+      aliasActive,
+    });
 
     this._noAddressLabel.set_visible(urls.length === 0);
 
