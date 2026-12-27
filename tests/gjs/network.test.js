@@ -1,14 +1,13 @@
 import Gio from 'gi://Gio';
 
 import {
+  buildAccessUrls,
   buildHttpUrl,
   buildServerUrls,
   enumerateLocalAddresses,
   formatHostForUrl,
   isUsableAddress,
   NetworkWatcher,
-  parseIpAddressJson,
-  parseIpRouteJson,
   resolveHostnameAddresses,
   selectPrimaryUrl,
   selectReachableAddresses,
@@ -47,63 +46,6 @@ test('filters out loopback, link-local, and multicast addresses', () => {
   assertEqual(isUsableAddress('fe80::1%eth0', 'IPv6'), false);
   assertEqual(isUsableAddress('::1', 'IPv6'), false);
   assertEqual(isUsableAddress('ff02::1', 'IPv6'), false);
-});
-
-test('parseIpAddressJson keeps usable non-loopback addresses on active interfaces', () => {
-  const interfaces = [
-    {
-      ifindex: 1,
-      ifname: 'lo',
-      flags: ['LOOPBACK', 'UP', 'LOWER_UP'],
-      addr_info: [
-        { family: 'inet', local: '127.0.0.1', prefixlen: 8, scope: 'host' },
-        { family: 'inet6', local: '::1', prefixlen: 128, scope: 'host' },
-      ],
-    },
-    {
-      ifindex: 2,
-      ifname: 'enp1s0',
-      flags: ['BROADCAST', 'MULTICAST', 'UP', 'LOWER_UP'],
-      operstate: 'UP',
-      addr_info: [
-        { family: 'inet', local: '192.168.3.46', prefixlen: 24, scope: 'global' },
-        {
-          family: 'inet6',
-          local: 'fe80::2078:cd03:1c9:98c6',
-          prefixlen: 64,
-          scope: 'link',
-        },
-        { family: 'inet6', local: '2001:db8::46', prefixlen: 64, scope: 'global' },
-      ],
-    },
-    {
-      ifindex: 3,
-      ifname: 'docker0',
-      flags: ['NO-CARRIER', 'BROADCAST', 'MULTICAST', 'UP'],
-      operstate: 'DOWN',
-      addr_info: [{ family: 'inet', local: '172.17.0.1', scope: 'global' }],
-    },
-    {
-      ifindex: 4,
-      ifname: 'wlan0',
-      flags: ['BROADCAST', 'MULTICAST', 'UP', 'LOWER_UP'],
-      operstate: 'UP',
-      addr_info: [
-        { family: 'inet6', local: 'fd00::5', prefixlen: 64, scope: 'global' },
-        { family: 'inet', local: '10.0.0.8', prefixlen: 24, deprecated: true },
-      ],
-    },
-  ];
-
-  assertDeepEqual(parseIpAddressJson(JSON.stringify(interfaces)), [
-    { address: '192.168.3.46', family: 'IPv4', interfaceName: 'enp1s0' },
-    { address: '2001:db8::46', family: 'IPv6', interfaceName: 'enp1s0' },
-    { address: 'fd00::5', family: 'IPv6', interfaceName: 'wlan0' },
-  ]);
-
-  assertThrows(() => parseIpAddressJson(''));
-  assertThrows(() => parseIpAddressJson('not json'));
-  assertThrows(() => parseIpAddressJson('{}'));
 });
 
 test('selectPrimaryUrl prefers an active alias over the IP-based URL', () => {
@@ -161,66 +103,24 @@ test('selectPrimaryUrl prefers an active alias over the IP-based URL', () => {
   assertEqual(selectPrimaryUrl({ addresses, port: 70000 }), null);
 });
 
-test('parseIpRouteJson reads IPv4 and IPv6 default routes', () => {
-  const routes = [
-    {
-      dst: 'default',
-      gateway: '192.168.3.1',
-      dev: 'enp1s0',
-      prefsrc: '192.168.3.46',
-      metric: 100,
-    },
-    {
-      dst: 'default',
-      gateway: 'fe80::1',
-      dev: 'wlan0',
-      metric: 1024,
-    },
-  ];
-
-  assertDeepEqual(parseIpRouteJson(JSON.stringify(routes)), [
-    {
-      interfaceName: 'enp1s0',
-      preferredSource: '192.168.3.46',
-      gateway: '192.168.3.1',
-      family: 'IPv4',
-    },
-    {
-      interfaceName: 'wlan0',
-      preferredSource: '',
-      gateway: 'fe80::1',
-      family: 'IPv6',
-    },
-  ]);
-  assertDeepEqual(parseIpRouteJson(''), []);
-  assertThrows(() => parseIpRouteJson('not json'));
-});
-
 test('selectReachableAddresses prefers default-route IPv4 and sorts usable addresses', () => {
   const addresses = [
-    { address: '2001:db8::1', family: 'IPv6', interfaceName: 'wlan0' },
-    { address: '10.0.0.20', family: 'IPv4', interfaceName: 'wlan0' },
-    { address: 'fd00::5', family: 'IPv6', interfaceName: 'wlan0' },
-    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0' },
-    { address: '172.17.0.1', family: 'IPv4', interfaceName: 'docker0' },
-    { address: '127.0.0.1', family: 'IPv4', interfaceName: 'lo' },
-  ];
-  const routes = [
+    { address: '2001:db8::1', family: 'IPv6', interfaceName: 'wlan0', isDefaultRoute: false },
+    { address: '10.0.0.20', family: 'IPv4', interfaceName: 'wlan0', isDefaultRoute: false },
+    { address: 'fd00::5', family: 'IPv6', interfaceName: 'wlan0', isDefaultRoute: false },
     {
-      interfaceName: 'enp1s0',
-      preferredSource: '192.168.1.20',
-      gateway: '192.168.1.1',
+      address: '192.168.1.20',
       family: 'IPv4',
+      interfaceName: 'enp1s0',
+      isDefaultRoute: true,
     },
-    {
-      interfaceName: 'wlan0',
-      preferredSource: '',
-      gateway: 'fe80::1',
-      family: 'IPv6',
-    },
+    { address: '172.17.0.1', family: 'IPv4', interfaceName: 'docker0', isDefaultRoute: false },
+    { address: '127.0.0.1', family: 'IPv4', interfaceName: 'lo', isDefaultRoute: false },
+    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0', isDefaultRoute: true },
+    { address: 'fe80::1', family: 'IPv6', interfaceName: 'enp1s0', isDefaultRoute: true },
   ];
 
-  const selected = selectReachableAddresses(addresses, routes);
+  const selected = selectReachableAddresses(addresses);
   assertDeepEqual(
     selected.map((entry) => entry.address),
     ['192.168.1.20', '172.17.0.1', '10.0.0.20', '2001:db8::1', 'fd00::5'],
@@ -230,79 +130,139 @@ test('selectReachableAddresses prefers default-route IPv4 and sorts usable addre
     family: 'IPv4',
     interfaceName: 'enp1s0',
   });
+  assertEqual(
+    selected.some((entry) => entry.address === 'fe80::1'),
+    false,
+  );
 });
 
-test('enumerateLocalAddresses prefers ip JSON output and uses the default route', () => {
-  const interfaces = [
-    {
-      ifname: 'enp1s0',
-      flags: ['UP', 'LOWER_UP'],
-      operstate: 'UP',
-      addr_info: [{ family: 'inet', local: '192.168.1.20', scope: 'global' }],
-    },
-    {
-      ifname: 'wlan0',
-      flags: ['UP', 'LOWER_UP'],
-      operstate: 'UP',
-      addr_info: [{ family: 'inet', local: '10.0.0.20', scope: 'global' }],
-    },
+test('selectReachableAddresses still supports explicit route metadata', () => {
+  const addresses = [
+    { address: '10.0.0.20', family: 'IPv4', interfaceName: 'wlan0' },
+    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0' },
   ];
   const routes = [
     {
-      dst: 'default',
-      gateway: '10.0.0.1',
-      dev: 'wlan0',
-      prefsrc: '10.0.0.20',
+      interfaceName: 'enp1s0',
+      preferredSource: '192.168.1.20',
+      family: 'IPv4',
     },
   ];
-  const calls = [];
-  const runCommand = (argv) => {
-    calls.push(argv.join(' '));
-    if (argv[2] === 'address') {
-      return { ok: true, stdout: JSON.stringify(interfaces), stderr: '' };
-    }
-    if (argv[2] === 'route') {
-      return { ok: true, stdout: JSON.stringify(routes), stderr: '' };
-    }
-    return { ok: false, stdout: '', stderr: 'unexpected command' };
-  };
 
+  const selected = selectReachableAddresses(addresses, routes);
+  assertDeepEqual(
+    selected.map((entry) => entry.address),
+    ['192.168.1.20', '10.0.0.20'],
+  );
+});
+
+test('enumerateLocalAddresses ranks helper-reported address entries', () => {
+  let calls = 0;
   const result = enumerateLocalAddresses({
-    runCommand,
+    listAddresses: () => {
+      calls += 1;
+      return [
+        { address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0', isDefaultRoute: false },
+        { address: '10.0.0.20', family: 'IPv4', interfaceName: 'wlan0', isDefaultRoute: true },
+        {
+          address: '192.168.1.20',
+          family: 'IPv4',
+          interfaceName: 'enp1s0',
+          isDefaultRoute: false,
+        },
+        { address: '127.0.0.1', family: 'IPv4', interfaceName: 'lo', isDefaultRoute: false },
+      ];
+    },
     resolveHostname: () => {
       throw new Error('fallback should not run');
     },
   });
 
-  assertDeepEqual(calls, ['ip -j address show up', 'ip -j route show default']);
+  assertEqual(calls, 1);
   assertDeepEqual(
     result.map((entry) => entry.address),
-    ['10.0.0.20', '192.168.1.20'],
+    ['10.0.0.20', '192.168.1.20', '2001:db8::1'],
+  );
+});
+
+test('enumerateLocalAddresses supports async helper address providers', async () => {
+  const result = await enumerateLocalAddresses({
+    listAddresses: () =>
+      Promise.resolve([
+        { address: '2001:db8::2', family: 'IPv6', interfaceName: 'wlan0', isDefaultRoute: true },
+        { address: '192.168.10.2', family: 'IPv4', interfaceName: 'enp1s0', isDefaultRoute: true },
+      ]),
+    resolveHostname: () => {
+      throw new Error('fallback should not run');
+    },
+  });
+
+  assertDeepEqual(
+    result.map((entry) => entry.address),
+    ['192.168.10.2', '2001:db8::2'],
   );
 });
 
 test('enumerateLocalAddresses falls back to hostname resolution', () => {
-  const calls = [];
+  let calls = 0;
+  const fallback = () => [
+    { address: '192.168.50.5', family: 'IPv4', interfaceName: '' },
+    { address: 'fe80::1', family: 'IPv6', interfaceName: '' },
+    { address: '::1', family: 'IPv6', interfaceName: '' },
+  ];
   const result = enumerateLocalAddresses({
-    runCommand: (argv) => {
-      calls.push(argv.join(' '));
-      return { ok: false, stdout: '', stderr: 'ip not found' };
+    listAddresses: () => {
+      calls += 1;
+      throw new Error('helper unavailable');
     },
-    resolveHostname: () => [
-      { address: '192.168.50.5', family: 'IPv4', interfaceName: '' },
-      { address: 'fe80::1', family: 'IPv6', interfaceName: '' },
-      { address: '::1', family: 'IPv6', interfaceName: '' },
-    ],
+    resolveHostname: fallback,
   });
 
-  assertDeepEqual(calls, ['ip -j address show up']);
+  assertEqual(calls, 1);
   assertDeepEqual(result, [{ address: '192.168.50.5', family: 'IPv4', interfaceName: '' }]);
 
   const malformed = enumerateLocalAddresses({
-    runCommand: () => ({ ok: true, stdout: 'not json', stderr: '' }),
+    listAddresses: () => ({ not: 'an array' }),
     resolveHostname: () => [{ address: '10.1.2.3', family: 'IPv4', interfaceName: '' }],
   });
   assertEqual(malformed[0].address, '10.1.2.3');
+});
+
+test('enumerateLocalAddresses falls back when an async provider rejects', async () => {
+  const result = await enumerateLocalAddresses({
+    listAddresses: () => Promise.reject(new Error('helper exited')),
+    resolveHostname: () => [{ address: '192.168.60.4', family: 'IPv4', interfaceName: '' }],
+  });
+
+  assertDeepEqual(result, [{ address: '192.168.60.4', family: 'IPv4', interfaceName: '' }]);
+});
+
+test('buildAccessUrls puts active alias first and formats all usable URLs', () => {
+  const addresses = [
+    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0' },
+    { address: '2001:db8::1', family: 'IPv6', interfaceName: 'enp1s0' },
+    { address: '192.168.1.20', family: 'IPv4', interfaceName: 'enp1s0' },
+  ];
+
+  assertDeepEqual(
+    buildAccessUrls({
+      addresses,
+      port: 8080,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: true,
+    }),
+    ['http://quickfiles.local:8080/', 'http://192.168.1.20:8080/', 'http://[2001:db8::1]:8080/'],
+  );
+  assertDeepEqual(
+    buildAccessUrls({
+      addresses,
+      port: 8080,
+      aliasHostname: 'quickfiles.local',
+      aliasActive: false,
+    }),
+    ['http://192.168.1.20:8080/', 'http://[2001:db8::1]:8080/'],
+  );
+  assertDeepEqual(buildAccessUrls({ addresses, port: 0 }), []);
 });
 
 test('resolveHostnameAddresses maps resolver results through usability filters', () => {
@@ -418,4 +378,40 @@ test('NetworkWatcher reports enumeration failures without crashing', () => {
   assert(String(errors[0]).includes('network lookup failed'));
   assertDeepEqual(changes, [[]]);
   watcher.stop();
+});
+
+test('NetworkWatcher ignores stale asynchronous address refreshes', async () => {
+  const monitor = createFakeMonitor();
+  const changes = [];
+  const resolvers = [];
+  let refreshes = 0;
+  const watcher = new NetworkWatcher({
+    monitor,
+    onChanged: (addresses) => changes.push(addresses),
+    enumerate: () => {
+      refreshes += 1;
+      return new Promise((resolve) => {
+        resolvers.push(resolve);
+      });
+    },
+  });
+
+  watcher.start();
+  assertEqual(refreshes, 1);
+  monitor.emit('network-changed', true);
+  assertEqual(refreshes, 2);
+
+  resolvers[1]([{ address: '10.0.0.2', family: 'IPv4', interfaceName: 'wlan0' }]);
+  await Promise.resolve();
+  resolvers[0]([{ address: '10.0.0.1', family: 'IPv4', interfaceName: 'wlan0' }]);
+  await Promise.resolve();
+
+  assertDeepEqual(changes, [[{ address: '10.0.0.2', family: 'IPv4', interfaceName: 'wlan0' }]]);
+
+  watcher.refresh();
+  assertEqual(refreshes, 3);
+  watcher.stop();
+  resolvers[2]([{ address: '10.0.0.3', family: 'IPv4', interfaceName: 'wlan0' }]);
+  await Promise.resolve();
+  assertEqual(changes.length, 1);
 });

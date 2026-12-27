@@ -6,11 +6,11 @@
 
 ## 2. Sandbox-safe local address discovery
 
-- [ ] 2.1 Add helper-side local address enumeration using Node/Bun `os.networkInterfaces()` plus `/proc/net/route` (and IPv6 route data where available) without spawning external commands, returning `address`, `family`, `interfaceName`, and default-route ranking metadata; add helper unit tests with injected interface/route fixtures
-- [ ] 2.2 Extend the helper JSON-lines stdin/stdout protocol with `list-addresses` requests and `addresses` responses while preserving `ready`/`error` messages and the stdin-EOF shutdown watchdog; add helper process tests for requests, responses, malformed input, and EOF shutdown
-- [ ] 2.3 Extend `src/helper-client.js` to send list-addresses requests with ids, route responses to pending callers, and clear pending work on exit/stop/destroy; add GJS unit tests for request/response correlation and failure paths
-- [ ] 2.4 Replace the `ip` subprocess logic in `src/network.js` with helper-reported address entries, keeping usable-address filtering, IPv4-first/default-route ranking, IPv6 URL formatting, hostname-resolution fallback, and network-change refresh; update `tests/gjs/network.test.js` so no `ip` command is required
-- [ ] 2.5 Wire `src/window.js` to request local addresses after helper readiness and on network changes, and keep alias/primary-URL updates in sync; add or update GJS tests covering address refresh and URL selection
+- [x] 2.1 Add helper-side local address enumeration using Node/Bun `os.networkInterfaces()` plus `/proc/net/route` (and IPv6 route data where available) without spawning external commands, returning `address`, `family`, `interfaceName`, and default-route ranking metadata; add helper unit tests with injected interface/route fixtures
+- [x] 2.2 Extend the helper JSON-lines stdin/stdout protocol with `list-addresses` requests and `addresses` responses while preserving `ready`/`error` messages and the stdin-EOF shutdown watchdog; add helper process tests for requests, responses, malformed input, and EOF shutdown
+- [x] 2.3 Extend `src/helper-client.js` to send list-addresses requests with ids, route responses to pending callers, and clear pending work on exit/stop/destroy; add GJS unit tests for request/response correlation and failure paths
+- [x] 2.4 Replace the `ip` subprocess logic in `src/network.js` with helper-reported address entries, keeping usable-address filtering, IPv4-first/default-route ranking, IPv6 URL formatting, hostname-resolution fallback, and network-change refresh; update `tests/gjs/network.test.js` so no `ip` command is required
+- [x] 2.5 Wire `src/window.js` to request local addresses after helper readiness and on network changes, and keep alias/primary-URL updates in sync; add or update GJS tests covering address refresh and URL selection
 
 ## 3. Avahi alias through the system D-Bus service
 

@@ -180,6 +180,71 @@ describe('helper process lifecycle', () => {
     }
   });
 
+  test('answers list-addresses requests and keeps handling malformed input until EOF', async () => {
+    const workspace = makeWorkspace();
+    const port = await findFreePort();
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      String(port),
+      '--web-dir',
+      workspace.webDir,
+    ]);
+
+    try {
+      const ready = await readJsonLine(helper.reader);
+      expect(ready.type).toBe('ready');
+
+      await writeHelperLine(helper, JSON.stringify({ type: 'list-addresses', id: 1 }));
+      const first = await readJsonLine(helper.reader);
+      expect(first.type).toBe('addresses');
+      expect(first.id).toBe(1);
+      expect(Array.isArray(first.addresses)).toBe(true);
+      for (const entry of first.addresses as Record<string, unknown>[]) {
+        expect(typeof entry.address).toBe('string');
+        expect(entry.family === 'IPv4' || entry.family === 'IPv6').toBe(true);
+        expect(typeof entry.interfaceName).toBe('string');
+        expect(typeof entry.isDefaultRoute).toBe('boolean');
+      }
+
+      await writeHelperLine(helper, 'this is not json');
+      const malformed = await readJsonLine(helper.reader);
+      expect(malformed.type).toBe('error');
+      expect(malformed.code).toBe('invalid-request');
+      expect(typeof malformed.message).toBe('string');
+
+      await writeHelperLine(helper, JSON.stringify({ type: 'list-addresses' }));
+      const missingId = await readJsonLine(helper.reader);
+      expect(missingId.type).toBe('error');
+      expect(missingId.code).toBe('invalid-request');
+
+      await writeHelperLine(
+        helper,
+        `${JSON.stringify({ type: 'list-addresses', id: 'second' })}\n${JSON.stringify({
+          type: 'list-addresses',
+          id: 'third',
+        })}`,
+      );
+      const second = await readJsonLine(helper.reader);
+      const third = await readJsonLine(helper.reader);
+      expect(second.type).toBe('addresses');
+      expect(second.id).toBe('second');
+      expect(third.type).toBe('addresses');
+      expect(third.id).toBe('third');
+
+      helper.proc.stdin.end();
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit when stdin closed after control requests',
+      );
+      expect(exitCode).toBe(0);
+    } finally {
+      await stopHelper(helper);
+    }
+  });
+
   test('reports a port binding failure as JSON and exits non-zero', async () => {
     const workspace = makeWorkspace();
     const blocker = Bun.serve({
@@ -240,6 +305,14 @@ function startHelper(args: string[]) {
     stderr: 'pipe',
   });
   return { proc, reader: createLineReader(proc.stdout) };
+}
+
+async function writeHelperLine(
+  helper: ReturnType<typeof startHelper>,
+  line: string,
+): Promise<void> {
+  helper.proc.stdin.write(`${line}\n`);
+  await helper.proc.stdin.flush();
 }
 
 async function stopHelper(helper: ReturnType<typeof startHelper>): Promise<void> {

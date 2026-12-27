@@ -117,126 +117,6 @@ export function buildHttpUrl(address, port, path = '/') {
   return `http://${formatHostForUrl(address)}:${port}${normalizedPath}`;
 }
 
-function parseJsonArray(text, label, allowEmpty = false) {
-  if (typeof text !== 'string' || text.trim().length === 0) {
-    if (allowEmpty) {
-      return [];
-    }
-    throw new Error(`Empty ${label} output.`);
-  }
-  const parsed = JSON.parse(text);
-  if (!Array.isArray(parsed)) {
-    throw new Error(`Unexpected ${label} output.`);
-  }
-  return parsed;
-}
-
-export function parseIpAddressJson(jsonText) {
-  const interfaces = parseJsonArray(jsonText, 'ip address');
-  const entries = [];
-
-  for (const iface of interfaces) {
-    if (!iface || typeof iface !== 'object') {
-      continue;
-    }
-    const interfaceName = typeof iface.ifname === 'string' ? iface.ifname : '';
-    const flags = Array.isArray(iface.flags) ? iface.flags : [];
-    if (interfaceName === 'lo' || flags.includes('LOOPBACK')) {
-      continue;
-    }
-    if (flags.includes('NO-CARRIER') || iface.operstate === 'DOWN') {
-      continue;
-    }
-
-    const addressInfos = Array.isArray(iface.addr_info)
-      ? iface.addr_info
-      : Array.isArray(iface.addresses)
-        ? iface.addresses
-        : [];
-
-    for (const info of addressInfos) {
-      if (!info || typeof info !== 'object') {
-        continue;
-      }
-      const local =
-        typeof info.local === 'string'
-          ? info.local
-          : typeof info.address === 'string'
-            ? info.address
-            : null;
-      if (local === null) {
-        continue;
-      }
-
-      let family;
-      if (info.family === 'inet' || info.family === 4) {
-        family = 'IPv4';
-      } else if (info.family === 'inet6' || info.family === 6) {
-        family = 'IPv6';
-      } else {
-        family = inferAddressFamily(local);
-      }
-
-      if (info.deprecated === true || info.tentative === true || info.dadfailed === true) {
-        continue;
-      }
-      if (typeof info.valid_life_time === 'number' && info.valid_life_time === 0) {
-        continue;
-      }
-      if (!isUsableAddress(local, family)) {
-        continue;
-      }
-
-      entries.push({
-        address: local,
-        family,
-        interfaceName,
-      });
-    }
-  }
-
-  return entries;
-}
-
-function routeFamily(route) {
-  if (route.family === 'inet' || route.family === 4) {
-    return 'IPv4';
-  }
-  if (route.family === 'inet6' || route.family === 6) {
-    return 'IPv6';
-  }
-  for (const field of [route.gateway, route.prefsrc, route.via, route.dst]) {
-    if (typeof field === 'string' && field.includes(':')) {
-      return 'IPv6';
-    }
-  }
-  return 'IPv4';
-}
-
-export function parseIpRouteJson(jsonText) {
-  const routes = parseJsonArray(jsonText, 'ip route', true);
-  const result = [];
-
-  for (const route of routes) {
-    if (!route || typeof route !== 'object') {
-      continue;
-    }
-    const interfaceName = typeof route.dev === 'string' ? route.dev : '';
-    const preferredSource = typeof route.prefsrc === 'string' ? route.prefsrc : '';
-    if (interfaceName.length === 0 && preferredSource.length === 0) {
-      continue;
-    }
-    result.push({
-      interfaceName,
-      preferredSource,
-      gateway: typeof route.gateway === 'string' ? route.gateway : '',
-      family: routeFamily(route),
-    });
-  }
-
-  return result;
-}
-
 function compareAddressEntries(left, right) {
   const rank = (entry) => {
     if (entry.family === 'IPv4') {
@@ -294,13 +174,19 @@ export function selectReachableAddresses(addresses, routes = []) {
             route.interfaceName === interfaceName &&
             (!route.family || route.family === family))),
     );
+    const entryPreferredSource =
+      entry.preferredSource === true ||
+      (typeof entry.preferredSource === 'string' && entry.preferredSource === entry.address);
+    const entryDefaultRoute = entry.isDefaultRoute === true;
 
     selected.push({
       address: entry.address,
       family,
       interfaceName,
-      preferredSource: matchingRoutes.some((route) => route.preferredSource === entry.address),
-      isDefaultRoute: matchingRoutes.length > 0,
+      preferredSource:
+        entryPreferredSource ||
+        matchingRoutes.some((route) => route.preferredSource === entry.address),
+      isDefaultRoute: entryDefaultRoute || matchingRoutes.length > 0,
     });
   }
 
@@ -314,6 +200,33 @@ export function selectReachableAddresses(addresses, routes = []) {
 
 export function buildServerUrls(addresses, port) {
   return addresses.map((entry) => buildHttpUrl(entry.address, port));
+}
+
+export function buildAccessUrls({
+  addresses = [],
+  port,
+  aliasHostname = null,
+  aliasActive = false,
+} = {}) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535) {
+    return [];
+  }
+
+  const urls = [];
+  if (aliasActive && typeof aliasHostname === 'string' && aliasHostname.trim().length > 0) {
+    urls.push(buildHttpUrl(aliasHostname.trim(), port));
+  }
+
+  for (const entry of Array.isArray(addresses) ? addresses : []) {
+    if (!entry || typeof entry.address !== 'string' || entry.address.length === 0) {
+      continue;
+    }
+    const url = buildHttpUrl(entry.address, port);
+    if (!urls.includes(url)) {
+      urls.push(url);
+    }
+  }
+  return urls;
 }
 
 export function selectPrimaryUrl({
@@ -335,27 +248,6 @@ export function selectPrimaryUrl({
     (entry) => entry && typeof entry.address === 'string' && entry.address.length > 0,
   );
   return reachable ? buildHttpUrl(reachable.address, port) : null;
-}
-
-function runCommandSync(argv) {
-  try {
-    const process = Gio.Subprocess.new(
-      argv,
-      Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_PIPE,
-    );
-    const [ok, stdout, stderr] = process.communicate_utf8(null, null);
-    return {
-      ok: Boolean(ok),
-      stdout: stdout ?? '',
-      stderr: stderr ?? '',
-    };
-  } catch (error) {
-    return {
-      ok: false,
-      stdout: '',
-      stderr: error instanceof Error ? error.message : String(error),
-    };
-  }
 }
 
 export function resolveHostnameAddresses({ resolver = null, hostname = null } = {}) {
@@ -402,48 +294,7 @@ export function resolveHostnameAddresses({ resolver = null, hostname = null } = 
   return selectReachableAddresses(entries, []);
 }
 
-function tryRunCommand(runCommand, argv) {
-  try {
-    const result = runCommand(argv);
-    if (!result || typeof result !== 'object' || result.ok === false) {
-      return null;
-    }
-    if (typeof result.stdout !== 'string') {
-      return null;
-    }
-    return result.stdout;
-  } catch {
-    return null;
-  }
-}
-
-export function enumerateLocalAddresses({
-  runCommand = runCommandSync,
-  resolveHostname = () => resolveHostnameAddresses(),
-} = {}) {
-  const addressOutput = tryRunCommand(runCommand, ['ip', '-j', 'address', 'show', 'up']);
-  if (addressOutput !== null) {
-    let entries;
-    try {
-      entries = parseIpAddressJson(addressOutput);
-    } catch {
-      entries = null;
-    }
-
-    if (entries !== null) {
-      const routeOutput = tryRunCommand(runCommand, ['ip', '-j', 'route', 'show', 'default']);
-      let routes = [];
-      if (routeOutput !== null) {
-        try {
-          routes = parseIpRouteJson(routeOutput);
-        } catch {
-          routes = [];
-        }
-      }
-      return selectReachableAddresses(entries, routes);
-    }
-  }
-
+function fallbackToHostname(resolveHostname) {
   try {
     const fallback = resolveHostname();
     if (!Array.isArray(fallback)) {
@@ -453,6 +304,41 @@ export function enumerateLocalAddresses({
   } catch {
     return [];
   }
+}
+
+function isPromiseLike(value) {
+  return value !== null && typeof value === 'object' && typeof value.then === 'function';
+}
+
+export function enumerateLocalAddresses({
+  listAddresses = null,
+  resolveHostname = () => resolveHostnameAddresses(),
+} = {}) {
+  if (typeof listAddresses === 'function') {
+    let result;
+    try {
+      result = listAddresses();
+    } catch {
+      return fallbackToHostname(resolveHostname);
+    }
+
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result)
+        .then((entries) => {
+          if (!Array.isArray(entries)) {
+            return fallbackToHostname(resolveHostname);
+          }
+          return selectReachableAddresses(entries, []);
+        })
+        .catch(() => fallbackToHostname(resolveHostname));
+    }
+
+    if (Array.isArray(result)) {
+      return selectReachableAddresses(result, []);
+    }
+  }
+
+  return fallbackToHostname(resolveHostname);
 }
 
 export class NetworkWatcher {
@@ -469,6 +355,7 @@ export class NetworkWatcher {
     this._handlerId = 0;
     this._started = false;
     this._addresses = [];
+    this._refreshGeneration = 0;
   }
 
   get addresses() {
@@ -498,6 +385,7 @@ export class NetworkWatcher {
       return;
     }
     this._started = false;
+    this._refreshGeneration += 1;
     if (this._monitor && typeof this._monitor.disconnect === 'function' && this._handlerId !== 0) {
       try {
         this._monitor.disconnect(this._handlerId);
@@ -512,15 +400,43 @@ export class NetworkWatcher {
     if (!this._started) {
       return this._addresses;
     }
+
+    const generation = this._refreshGeneration + 1;
+    this._refreshGeneration = generation;
+    let result;
     try {
-      const addresses = this._enumerate();
-      this._addresses = Array.isArray(addresses) ? addresses : [];
-      this._onChanged(this._addresses);
+      result = this._enumerate();
     } catch (error) {
       this._addresses = [];
       this._onError(error);
       this._onChanged(this._addresses);
+      return this._addresses;
     }
+
+    if (isPromiseLike(result)) {
+      return Promise.resolve(result).then(
+        (addresses) => {
+          if (generation !== this._refreshGeneration) {
+            return this._addresses;
+          }
+          this._addresses = Array.isArray(addresses) ? addresses : [];
+          this._onChanged(this._addresses);
+          return this._addresses;
+        },
+        (error) => {
+          if (generation !== this._refreshGeneration) {
+            return this._addresses;
+          }
+          this._addresses = [];
+          this._onError(error);
+          this._onChanged(this._addresses);
+          return this._addresses;
+        },
+      );
+    }
+
+    this._addresses = Array.isArray(result) ? result : [];
+    this._onChanged(this._addresses);
     return this._addresses;
   }
 }

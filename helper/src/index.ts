@@ -2,6 +2,7 @@ import type { Stats } from 'node:fs';
 import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import { createHttpApp } from './http-app.ts';
+import { enumerateLocalAddresses, type LocalAddressEntry } from './network.ts';
 
 const USAGE =
   'Usage: quick-file-server-helper --root <shared-dir> [--port <1-65535>] --web-dir <assets-dir>';
@@ -12,8 +13,62 @@ export interface HelperOptions {
   webDir: string;
 }
 
+export type RequestId = string | number;
+
 export type HelperMessage =
-  { type: 'ready'; port: number } | { type: 'error'; code: string; message: string };
+  | { type: 'ready'; port: number }
+  | { type: 'error'; code: string; message: string; id?: RequestId }
+  | { type: 'addresses'; id: RequestId; addresses: LocalAddressEntry[] };
+
+export type HelperRequest = { type: 'list-addresses'; id: RequestId };
+
+export type HelperRequestParseResult =
+  { type: 'request'; request: HelperRequest } | { type: 'error'; message: string; id?: RequestId };
+
+function isValidRequestId(id: unknown): id is RequestId {
+  return (
+    (typeof id === 'string' && id.length > 0) || (typeof id === 'number' && Number.isFinite(id))
+  );
+}
+
+export function parseHelperRequest(line: string): HelperRequestParseResult {
+  const trimmed = line.trim();
+  if (trimmed.length === 0) {
+    return { type: 'error', message: 'Empty helper request.' };
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch {
+    return { type: 'error', message: `Malformed helper request: ${trimmed}` };
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    return { type: 'error', message: `Unexpected helper request: ${trimmed}` };
+  }
+
+  const candidate = parsed as { type?: unknown; id?: unknown };
+  if (candidate.type !== 'list-addresses') {
+    return {
+      type: 'error',
+      message:
+        typeof candidate.type === 'string'
+          ? `Unknown helper request type '${candidate.type}'.`
+          : `Unknown helper request: ${trimmed}`,
+      ...(isValidRequestId(candidate.id) ? { id: candidate.id } : {}),
+    };
+  }
+
+  if (!isValidRequestId(candidate.id)) {
+    return {
+      type: 'error',
+      message: `Helper request 'list-addresses' requires a valid id: ${trimmed}`,
+    };
+  }
+
+  return { type: 'request', request: { type: 'list-addresses', id: candidate.id } };
+}
 
 export class ArgumentError extends Error {
   constructor(message: string) {
@@ -250,6 +305,44 @@ async function run(): Promise<void> {
     await server.stop(true);
     return;
   }
+
+  const handleRequestLine = (line: string): void => {
+    const result = parseHelperRequest(line);
+    if (result.type === 'error') {
+      writeMessage({
+        type: 'error',
+        code: 'invalid-request',
+        message: result.message,
+        ...(result.id !== undefined ? { id: result.id } : {}),
+      });
+      return;
+    }
+
+    try {
+      const addresses = enumerateLocalAddresses();
+      writeMessage({ type: 'addresses', id: result.request.id, addresses });
+    } catch (error) {
+      writeMessage({
+        type: 'error',
+        id: result.request.id,
+        code: 'address-enumeration-failed',
+        message: `Could not enumerate local addresses: ${describeError(error)}`,
+      });
+    }
+  };
+
+  let stdinBuffer = '';
+  process.stdin.setEncoding('utf8');
+  process.stdin.on('data', (chunk: string | Uint8Array) => {
+    stdinBuffer += typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+    let newlineIndex = stdinBuffer.indexOf('\n');
+    while (newlineIndex !== -1) {
+      const line = stdinBuffer.slice(0, newlineIndex);
+      stdinBuffer = stdinBuffer.slice(newlineIndex + 1);
+      handleRequestLine(line);
+      newlineIndex = stdinBuffer.indexOf('\n');
+    }
+  });
 
   writeMessage({ type: 'ready', port: boundPort });
   process.stdin.resume();
