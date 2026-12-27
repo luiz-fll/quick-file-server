@@ -154,3 +154,171 @@ test('window address refresh keeps alias and primary URL state in sync', () => {
     'http://quickfiles.local:8080/',
   );
 });
+
+async function settle() {
+  for (let index = 0; index < 20; index += 1) {
+    await Promise.resolve();
+  }
+}
+
+function createFakeFolderLabel() {
+  const classes = new Set(['dim-label']);
+  return {
+    text: 'No folder selected',
+    tooltip: null,
+    classes,
+    set_text(text) {
+      this.text = text;
+    },
+    set_tooltip_text(text) {
+      this.tooltip = text;
+    },
+    add_css_class(name) {
+      classes.add(name);
+    },
+    remove_css_class(name) {
+      classes.delete(name);
+    },
+  };
+}
+
+function createFolderWindow({ resolveFolderPath }) {
+  return {
+    _state: 'idle',
+    _folderPath: null,
+    _folderDisplayPath: null,
+    _folderHostPath: null,
+    _folderTooltipText: null,
+    _folderPathRequest: 0,
+    _folderPathLabel: createFakeFolderLabel(),
+    _resolveFolderPath: resolveFolderPath,
+    _isCurrentFolderRequest: QuickFileServerWindow.prototype._isCurrentFolderRequest,
+    _applyFolderResolution: QuickFileServerWindow.prototype._applyFolderResolution,
+    _renderFolderPathLabel: QuickFileServerWindow.prototype._renderFolderPathLabel,
+  };
+}
+
+test('window keeps the portal path while displaying and tooltipping its host path', async () => {
+  const portalPath = '/run/user/1000/doc/doc123';
+  const hostPath = '/mnt/data/Shared';
+  const folderWindow = createFolderWindow({
+    resolveFolderPath: async (path) => ({
+      portalPath: path,
+      hostPath,
+      displayPath: hostPath,
+      tooltip: hostPath,
+      isPortalPath: true,
+      resolved: true,
+      error: null,
+    }),
+  });
+
+  QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, portalPath);
+  assertEqual(folderWindow._folderPath, portalPath);
+  await settle();
+
+  assertEqual(folderWindow._folderPath, portalPath);
+  assertEqual(folderWindow._folderDisplayPath, hostPath);
+  assertEqual(folderWindow._folderHostPath, hostPath);
+  assertEqual(folderWindow._folderPathLabel.text, hostPath);
+  assertEqual(folderWindow._folderPathLabel.tooltip, hostPath);
+  assertEqual(folderWindow._folderPathLabel.classes.has('dim-label'), false);
+});
+
+test('window displays a clear fallback while keeping portal path usable on resolution failure', async () => {
+  const portalPath = '/run/user/1000/doc/doc123';
+  const folderWindow = createFolderWindow({
+    resolveFolderPath: async () => {
+      throw new Error('portal unavailable');
+    },
+  });
+
+  QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, portalPath);
+  await settle();
+
+  assertEqual(folderWindow._folderPath, portalPath);
+  assertEqual(folderWindow._folderDisplayPath, `${portalPath} (host path unavailable)`);
+  assertEqual(folderWindow._folderHostPath, null);
+  assertEqual(folderWindow._folderPathLabel.text, `${portalPath} (host path unavailable)`);
+  assert(folderWindow._folderPathLabel.tooltip.includes(portalPath));
+  assert(folderWindow._folderPathLabel.tooltip.includes('Host path unavailable'));
+  assert(folderWindow._folderPathLabel.tooltip.includes('portal unavailable'));
+});
+
+test('window ignores stale folder resolution results', async () => {
+  let resolveFirst;
+  const firstResolution = new Promise((resolve) => {
+    resolveFirst = resolve;
+  });
+  const firstPath = '/run/user/1000/doc/first';
+  const secondPath = '/run/user/1000/doc/second';
+  const secondHostPath = '/home/user/Second';
+  const folderWindow = createFolderWindow({
+    resolveFolderPath: (path) => {
+      if (path === firstPath) {
+        return firstResolution;
+      }
+      return Promise.resolve({
+        portalPath: path,
+        hostPath: secondHostPath,
+        displayPath: secondHostPath,
+        tooltip: secondHostPath,
+        isPortalPath: true,
+        resolved: true,
+        error: null,
+      });
+    },
+  });
+
+  QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, firstPath);
+  QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, secondPath);
+  await settle();
+
+  resolveFirst({
+    portalPath: firstPath,
+    hostPath: '/home/user/First',
+    displayPath: '/home/user/First',
+    tooltip: '/home/user/First',
+    isPortalPath: true,
+    resolved: true,
+    error: null,
+  });
+  await settle();
+
+  assertEqual(folderWindow._folderPath, secondPath);
+  assertEqual(folderWindow._folderDisplayPath, secondHostPath);
+  assertEqual(folderWindow._folderPathLabel.text, secondHostPath);
+});
+
+test('window starts the helper with the accessible folder path rather than the display path', () => {
+  const currentDir = GLib.get_current_dir();
+  const starts = [];
+  const appliedStates = [];
+  const fakeWindow = {
+    _state: 'idle',
+    _folderPath: currentDir,
+    _folderDisplayPath: '/mnt/data/Shared',
+    _portEntry: { get_text: () => '9000' },
+    _helperClient: {
+      start(input) {
+        starts.push(input);
+        return true;
+      },
+    },
+    _runningPort: null,
+    _addresses: [{ address: '192.168.1.20', family: 'IPv4' }],
+    _applyState(state, options) {
+      this._state = state;
+      appliedStates.push({ state, ...options });
+    },
+    _setError(code, message) {
+      throw new Error(`Unexpected error ${code}: ${message}`);
+    },
+  };
+
+  QuickFileServerWindow.prototype._startServer.call(fakeWindow);
+
+  assertDeepEqual(starts, [{ rootDir: currentDir, port: 9000 }]);
+  assertDeepEqual(appliedStates, [{ state: 'starting', status: 'Starting server…' }]);
+  assertEqual(fakeWindow._folderPath, currentDir);
+});

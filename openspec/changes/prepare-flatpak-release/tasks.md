@@ -20,9 +20,9 @@
 
 ## 4. Portal folder selection and host-visible path display
 
-- [ ] 4.1 Add a testable folder-path helper that parses document-portal paths (`/run/user/<uid>/doc/<id>/...`), resolves document IDs through `org.freedesktop.portal.Documents.GetHostPaths` with an injectable D-Bus call, joins the host path with any relative suffix, and falls back cleanly for non-portal or unresolvable paths; add GJS unit tests
-- [ ] 4.2 Update `src/window.js` to keep the portal path as the only path used for folder validation and helper `--root`, while displaying and tooltipping the resolved host-visible path; ensure portal resolution failures keep selection usable with a clear fallback display
-- [ ] 4.3 Verify `resolveApplicationPaths()` still works from source and from the planned `/app/share/quick-file-server` layout while honoring `QUICK_FILE_SERVER_HELPER` and `QUICK_FILE_SERVER_WEB_DIR`, adding or updating tests as needed
+- [x] 4.1 Add a testable folder-path helper that parses document-portal paths (`/run/user/<uid>/doc/<id>/...`), resolves document IDs through `org.freedesktop.portal.Documents.GetHostPaths` with an injectable D-Bus call, joins the host path with any relative suffix, and falls back cleanly for non-portal or unresolvable paths; add GJS unit tests
+- [x] 4.2 Update `src/window.js` to keep the portal path as the only path used for folder validation and helper `--root`, while displaying and tooltipping the resolved host-visible path; ensure portal resolution failures keep selection usable with a clear fallback display
+- [x] 4.3 Verify `resolveApplicationPaths()` still works from source and from the planned `/app/share/quick-file-server` layout while honoring `QUICK_FILE_SERVER_HELPER` and `QUICK_FILE_SERVER_WEB_DIR`, adding or updating tests as needed
 
 ## 5. Flatpak manifest, metadata, and smoke test
 
