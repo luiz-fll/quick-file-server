@@ -4,6 +4,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
 import { AliasManager, validateAlias } from './alias.js';
+import { createFolderPathFallback, resolvePortalFolderPath } from './folder-path.js';
 import { HelperClient } from './helper-client.js';
 import {
   buildAccessUrls,
@@ -89,9 +90,15 @@ export class QuickFileServerWindow {
     networkWatcher = null,
     aliasManager = null,
     qrDisplay = null,
+    resolveFolderPath = resolvePortalFolderPath,
   } = {}) {
     this._state = 'idle';
     this._folderPath = null;
+    this._folderDisplayPath = null;
+    this._folderHostPath = null;
+    this._folderTooltipText = null;
+    this._folderPathRequest = 0;
+    this._resolveFolderPath = resolveFolderPath;
     this._runningPort = null;
     this._addresses = [];
     this._lastErrorCode = null;
@@ -172,6 +179,7 @@ export class QuickFileServerWindow {
       return;
     }
     this._shutDown = true;
+    this._folderPathRequest += 1;
     this._clearAliasDebounce();
     this._networkWatcher.stop();
     this._aliasManager.destroy();
@@ -429,14 +437,81 @@ export class QuickFileServerWindow {
         return;
       }
 
-      this._folderPath = path;
-      this._folderPathLabel.set_text(path);
-      this._folderPathLabel.remove_css_class('dim-label');
-      this._folderPathLabel.set_tooltip_text(path);
+      this._selectFolderPath(path);
       if (this._state === 'error') {
         this._applyState('idle', { status: 'Stopped' });
       }
     });
+  }
+
+  _selectFolderPath(path) {
+    this._folderPath = path;
+    this._folderDisplayPath = path;
+    this._folderHostPath = null;
+    this._folderTooltipText = path;
+    this._folderPathRequest = (this._folderPathRequest ?? 0) + 1;
+    const request = this._folderPathRequest;
+    this._renderFolderPathLabel();
+
+    let resolution;
+    try {
+      resolution = this._resolveFolderPath(path);
+    } catch (error) {
+      resolution = Promise.reject(error);
+    }
+    Promise.resolve(resolution)
+      .then((result) => {
+        if (!this._isCurrentFolderRequest(request, path)) {
+          return;
+        }
+        this._applyFolderResolution(result);
+      })
+      .catch((error) => {
+        if (!this._isCurrentFolderRequest(request, path)) {
+          return;
+        }
+        this._applyFolderResolution(createFolderPathFallback(path, error));
+      });
+  }
+
+  _isCurrentFolderRequest(request, path) {
+    return (
+      this._shutDown !== true && request === this._folderPathRequest && this._folderPath === path
+    );
+  }
+
+  _applyFolderResolution(resolution) {
+    let next = resolution;
+    if (
+      !next ||
+      typeof next !== 'object' ||
+      typeof next.displayPath !== 'string' ||
+      next.displayPath.length === 0
+    ) {
+      next = createFolderPathFallback(this._folderPath);
+    }
+    this._folderHostPath =
+      typeof next.hostPath === 'string' && next.hostPath.length > 0 ? next.hostPath : null;
+    this._folderDisplayPath = next.displayPath;
+    this._folderTooltipText =
+      typeof next.tooltip === 'string' && next.tooltip.length > 0 ? next.tooltip : next.displayPath;
+    this._renderFolderPathLabel();
+  }
+
+  _renderFolderPathLabel() {
+    if (!this._folderPathLabel) {
+      return;
+    }
+    const text = this._folderDisplayPath ?? this._folderPath ?? '';
+    this._folderPathLabel.set_text(text);
+    if (text.length > 0) {
+      this._folderPathLabel.remove_css_class('dim-label');
+    } else {
+      this._folderPathLabel.add_css_class('dim-label');
+    }
+    this._folderPathLabel.set_tooltip_text(
+      this._folderTooltipText ?? (text.length > 0 ? text : null),
+    );
   }
 
   _onActionClicked() {

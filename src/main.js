@@ -1,29 +1,11 @@
 import Adw from 'gi://Adw?version=1';
 import Gio from 'gi://Gio';
-import GLib from 'gi://GLib';
 import system from 'system';
 
+import { resolveApplicationPaths } from './application-paths.js';
 import { QuickFileServerWindow } from './window.js';
 
 const APPLICATION_ID = 'io.github.luiz_fll.QuickFileServer';
-
-function resolveApplicationPaths() {
-  const sourceDir = GLib.path_get_dirname(GLib.filename_from_uri(import.meta.url)[0]);
-  const projectRoot = GLib.path_get_dirname(sourceDir);
-  const helperOverride = GLib.getenv('QUICK_FILE_SERVER_HELPER');
-  const webDirOverride = GLib.getenv('QUICK_FILE_SERVER_WEB_DIR');
-
-  return {
-    helperPath:
-      helperOverride && helperOverride.length > 0
-        ? helperOverride
-        : GLib.build_filenamev([projectRoot, 'build', 'quick-file-server-helper']),
-    webDir:
-      webDirOverride && webDirOverride.length > 0
-        ? webDirOverride
-        : GLib.build_filenamev([projectRoot, 'helper', 'web', 'dist']),
-  };
-}
 
 const application = new Adw.Application({
   application_id: APPLICATION_ID,
@@ -34,7 +16,7 @@ let window = null;
 
 application.connect('activate', () => {
   if (!window) {
-    const { helperPath, webDir } = resolveApplicationPaths();
+    const { helperPath, webDir } = resolveApplicationPaths({ moduleUrl: import.meta.url });
     window = new QuickFileServerWindow({
       application,
       helperPath,
