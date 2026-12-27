@@ -14,9 +14,9 @@
 
 ## 3. Avahi alias through the system D-Bus service
 
-- [ ] 3.1 Implement an injectable Avahi system D-Bus client for `src/alias.js` using `org.freedesktop.Avahi` (`EntryGroupNew`, interface selection, `AddAddress`, `Commit`, state/error signals, `Reset`/`Free`) and map established, collision, unavailable/access-denied, and failed states to the existing `AliasManager` snapshot/error codes
-- [ ] 3.2 Replace the `avahi-publish-address` subprocess lifecycle and CLI helpers in `src/alias.js` with the D-Bus implementation while preserving validation, withdrawal on stop/disable/change/quit, and IP/QR fallback; remove obsolete spawn helpers and update `tests/gjs/alias.test.js` to use fake D-Bus clients
-- [ ] 3.3 Wire the primary address entry's interface name and address into alias updates in `src/window.js`, and verify invalid, disabled, collision, unavailable, established, and withdrawn states through GJS tests
+- [x] 3.1 Implement an injectable Avahi system D-Bus client for `src/alias.js` using `org.freedesktop.Avahi` (`EntryGroupNew`, interface selection, `AddAddress`, `Commit`, state/error signals, `Reset`/`Free`) and map established, collision, unavailable/access-denied, and failed states to the existing `AliasManager` snapshot/error codes
+- [x] 3.2 Replace the `avahi-publish-address` subprocess lifecycle and CLI helpers in `src/alias.js` with the D-Bus implementation while preserving validation, withdrawal on stop/disable/change/quit, and IP/QR fallback; remove obsolete spawn helpers and update `tests/gjs/alias.test.js` to use fake D-Bus clients
+- [x] 3.3 Wire the primary address entry's interface name and address into alias updates in `src/window.js`, and verify invalid, disabled, collision, unavailable, established, and withdrawn states through GJS tests
 
 ## 4. Portal folder selection and host-visible path display
 
