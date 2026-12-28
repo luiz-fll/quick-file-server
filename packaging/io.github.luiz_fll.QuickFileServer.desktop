@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Quick File Server
+Comment=Share a folder over local HTTP
+Exec=quick-file-server
+Icon=io.github.luiz_fll.QuickFileServer
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=file;files;folder;share;server;http;upload;download;qr;
+StartupNotify=true

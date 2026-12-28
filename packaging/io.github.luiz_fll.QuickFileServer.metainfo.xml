@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.luiz_fll.QuickFileServer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>Quick File Server</name>
+  <summary>Share a folder over local HTTP</summary>
+  <description>
+    <p>
+      Quick File Server is a GNOME desktop application for sharing a folder with other devices
+      on the local network over HTTP. Choose a folder, start the server, and clients only need
+      a web browser to browse, download, and upload files.
+    </p>
+    <p>
+      The application displays the access URLs, a QR code for quick access from phones, and an
+      optional human-readable .local alias published through Avahi when available.
+    </p>
+    <ul>
+      <li>Existing files and folders stay read-only to clients</li>
+      <li>Upload name conflicts are automatically renamed instead of overwritten</li>
+      <li>Runs in a minimal-permission Flatpak sandbox using portal folder access</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">io.github.luiz_fll.QuickFileServer.desktop</launchable>
+  <provides>
+    <binary>quick-file-server</binary>
+  </provides>
+  <url type="homepage">https://github.com/luiz-fll/quick-file-server</url>
+  <url type="bugtracker">https://github.com/luiz-fll/quick-file-server/issues</url>
+  <developer id="io.github.luiz_fll">
+    <name>luiz-fll</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-26">
+      <description>
+        <p>Initial release of Quick File Server as a Flatpak bundle.</p>
+      </description>
+    </release>
+  </releases>
+</component>

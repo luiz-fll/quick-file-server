@@ -1,0 +1,94 @@
+# Flatpak manifest for Quick File Server.
+#
+# This release manifest packages the prebuilt browser UI and trimmed helper
+# produced by `bun run build` (Bun 1.5.0). Build those outputs before running
+# `flatpak-builder` or `scripts/flatpak-smoke.sh`; both artifacts stay ignored
+# in Git and are staged into the manifest from the checkout.
+#
+# The desktop app resolves its helper and web assets relative to the installed
+# `src/application-paths.js` module at `/app/share/quick-file-server/`, which
+# matches the repository layout and the `QUICK_FILE_SERVER_HELPER` /
+# `QUICK_FILE_SERVER_WEB_DIR` overrides.
+#
+# The GNOME 51 runtime does not include the GnomeQR/GnomeQRGtk 4.0 typelibs,
+# so the pinned gnome-desktop 51.0 module below builds them into `/app`.
+#
+# Flathub follow-up: Flathub builds from a clean Git checkout and does not
+# allow prebuilt binaries checked into the repository. Before submitting to
+# Flathub, replace the prebuilt helper/web file sources in the
+# quick-file-server module with pinned build modules (for example Bun 1.5.0
+# stages for `build:web` and `build:helper`) that produce the same installed
+# layout. The runtime, finish arguments, gnome-desktop module, metadata, and
+# launcher layout can remain unchanged.
+app-id: io.github.luiz_fll.QuickFileServer
+runtime: org.gnome.Platform
+runtime-version: "51"
+sdk: org.gnome.Sdk
+command: quick-file-server
+
+finish-args:
+  - --share=network
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --device=dri
+  - --system-talk-name=org.freedesktop.Avahi
+
+modules:
+  - name: gnome-desktop
+    buildsystem: meson
+    config-opts:
+      - -Ddesktop_docs=false
+      - -Ddebug_tools=false
+      - -Dinstalled_tests=false
+      - -Dlegacy_library=false
+      - -Dgtk_doc=false
+      - -Dbuild_gtk4=true
+      - -Dqr=enabled
+      - -Dintrospection=true
+      - -Dsystemd=disabled
+      - -Dudev=disabled
+    sources:
+      - type: archive
+        url: https://download.gnome.org/sources/gnome-desktop/51/gnome-desktop-51.0.tar.xz
+        sha256: 9ebeb9f1769d3c310caeadd921ab34c8f264b92937740518b3bc859a579a6912
+
+  - name: quick-file-server
+    buildsystem: simple
+    # Keep the prebuilt Bun helper byte-for-byte intact instead of extracting
+    # debuginfo from it with eu-strip.
+    build-options:
+      no-debuginfo: true
+    build-commands:
+      - install -d /app/share/quick-file-server/src
+      - install -m 0644 src/*.js /app/share/quick-file-server/src/
+      - install -d /app/share/quick-file-server/build
+      - install -m 0755 quick-file-server-helper /app/share/quick-file-server/build/quick-file-server-helper
+      - install -d /app/share/quick-file-server/helper/web/dist
+      - cp -r helper/web/dist/. /app/share/quick-file-server/helper/web/dist/
+      - install -d /app/bin
+      - install -m 0755 packaging/quick-file-server /app/bin/quick-file-server
+      - install -d /app/share/applications
+      - install -m 0644 packaging/io.github.luiz_fll.QuickFileServer.desktop /app/share/applications/
+      - install -d /app/share/metainfo
+      - install -m 0644 packaging/io.github.luiz_fll.QuickFileServer.metainfo.xml /app/share/metainfo/
+      - install -d /app/share/icons
+      - cp -r packaging/icons/hicolor /app/share/icons/
+      - install -d /app/share/licenses/io.github.luiz_fll.QuickFileServer
+      - install -m 0644 LICENSE /app/share/licenses/io.github.luiz_fll.QuickFileServer/LICENSE
+    sources:
+      - type: dir
+        path: ../../src
+        dest: src
+      - type: file
+        path: ../../build/quick-file-server-helper
+        dest-filename: quick-file-server-helper
+      - type: dir
+        path: ../../helper/web/dist
+        dest: helper/web/dist
+      - type: dir
+        path: ../../packaging
+        dest: packaging
+      - type: file
+        path: ../../LICENSE
+        dest-filename: LICENSE
