@@ -41,7 +41,7 @@
 
 ## 7. Validation and end-to-end verification
 
-- [ ] 7.1 Run `bun run lint`, `bun run typecheck`, `bun run test`, and `HELPER_BIN=... bun run test:helper`; add or update tests for all changed modules and fix failures
-- [ ] 7.2 Build the `v0.1.0` `.flatpak` locally or in CI and execute the Flatpak smoke test; where a desktop/session is available, manually verify the checklist scenarios using only unique disposable test folders (never pointing the app at `/mnt` or `/mnt/Dados` itself) and record any environment-dependent results
-- [ ] 7.3 Run `openspec validate prepare-flatpak-release --type change --strict` and `bun run validate:specs`; fix any validation errors before finishing
+- [x] 7.1 Run `bun run lint`, `bun run typecheck`, `bun run test`, and `HELPER_BIN=... bun run test:helper`; add or update tests for all changed modules and fix failures
+- [x] 7.2 Build the `v0.1.0` `.flatpak` locally or in CI and execute the Flatpak smoke test; where a desktop/session is available, manually verify the checklist scenarios using only unique disposable test folders (never pointing the app at `/mnt` or `/mnt/Dados` itself) and record any environment-dependent results
+- [x] 7.3 Run `openspec validate prepare-flatpak-release --type change --strict` and `bun run validate:specs`; fix any validation errors before finishing
 - [ ] 7.4 After implementation and review approval, tag `v0.1.0` only with explicit user permission and confirm the release workflow publishes the signed bundle, signature, and checksum as specified
