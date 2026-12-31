@@ -69,12 +69,13 @@ jobs:
       - name: Build browser UI
         run: bun run build:web
 
-      - name: Run helper tests
-        run: bun run test:helper
-
-      - name: Build standalone helper
-        if: hashFiles('helper/src/index.ts') != ''
+      - name: Build trimmed helper
         run: bun run build:helper
+
+      - name: Run helper tests against trimmed binary
+        env:
+          HELPER_BIN: ${{ github.workspace }}/build/quick-file-server-helper
+        run: bun run test:helper
 
   gjs:
     name: gjs
@@ -94,3 +95,33 @@ jobs:
 
       - name: Run GJS tests
         run: gjs -m tests/gjs/run.js
+
+  flatpak:
+    name: flatpak
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install Flatpak, runtime, and SDK
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --noninteractive -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build browser UI and trimmed helper
+        run: bun run build
+
+      - name: Run Flatpak smoke test
+        env:
+          QFS_SMOKE_SKIP_BUILD: "1"
+        run: ./scripts/flatpak-smoke.sh

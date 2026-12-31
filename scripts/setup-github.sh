@@ -105,6 +105,10 @@ ruleset_payload() {
           {
             "context": "gjs",
             "integration_id": 15368
+          },
+          {
+            "context": "flatpak",
+            "integration_id": 15368
           }
         ]
       }
