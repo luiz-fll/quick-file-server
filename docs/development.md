@@ -357,6 +357,22 @@ Never share `/mnt`, `/mnt/Dados`, a home directory, or an existing personal dire
 - Remove only the confirmed unique `$TEST_ROOT` folder using the guarded command in [Safe disposable test folders](#safe-disposable-test-folders). Never remove `/mnt`, `/mnt/Dados`, or any other directory.
 - Optionally uninstall the test Flatpak with `flatpak uninstall --user io.github.luiz_fll.QuickFileServer`.
 
+#### v0.1.0 verification record (2026-12-31)
+
+Automated validation ran on Fedora 45 (`x86_64`) with Bun 1.5.0, GJS 1.90.2, Flatpak 1.18.6, and the user-installed `org.gnome.Platform//51` and `org.gnome.Sdk//51` runtimes:
+
+- `bun run lint`, `bun run typecheck`, `bun run test`, and `bun run check` passed.
+- `HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper` passed against the trimmed helper (65 tests).
+- `openspec validate prepare-flatpak-release --type change --strict` and `bun run validate:specs` passed.
+- `./scripts/flatpak-smoke.sh` passed: it built and installed the bundle in a temporary user installation, verified metadata, permissions, packaged files, trimmed helper hash, GnomeQR typelibs and QR generation, and sandboxed helper HTTP/static/shutdown behavior.
+- Installing the resulting bundle and launching it under the active GNOME Wayland session opened the desktop window without host runtime dependencies. `flatpak info --show-permissions` reported only `shared=ipc;network;`, `sockets=fallback-x11;wayland;`, `devices=dri;`, and `org.freedesktop.Avahi=talk`.
+
+Environment-dependent results:
+
+- The optional Xvfb GUI startup stage in `./scripts/flatpak-smoke.sh` was skipped because `xvfb-run` is not installed on the host.
+- Interactive checklist scenarios that require a human file-chooser interaction, a physical QR scan, or a second device/network peer (portal folder selection, `/mnt/Dados` host-path display, uploads/auto-rename/temp cleanup, alias resolution/collision/daemon-down/permission-denied fallback) were not executed in this non-interactive validation session. They remain to be performed by a maintainer on a desktop host with a second network peer before publishing the release.
+- The `v0.1.0` tag and GitHub Release were not created because the release signing secrets (`RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID`) are not configured in the repository.
+
 ## Git hooks
 
 The repository includes hooks under `.githooks/`:
