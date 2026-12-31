@@ -371,7 +371,7 @@ Environment-dependent results:
 
 - The optional Xvfb GUI startup stage in `./scripts/flatpak-smoke.sh` was skipped because `xvfb-run` is not installed on the host.
 - Interactive checklist scenarios that require a human file-chooser interaction, a physical QR scan, or a second device/network peer (portal folder selection, `/mnt/Dados` host-path display, uploads/auto-rename/temp cleanup, alias resolution/collision/daemon-down/permission-denied fallback) were not executed in this non-interactive validation session. They remain to be performed by a maintainer on a desktop host with a second network peer before publishing the release.
-- The `v0.1.0` tag and GitHub Release were not created because the release signing secrets (`RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID`) are not configured in the repository.
+- The release signing secrets (`RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID`) are configured in GitHub Actions outside the repository, and the `v0.1.0` tag triggers the release workflow to publish the signed bundle, checksum, and detached signature.
 
 ## Git hooks
 
