@@ -13,7 +13,9 @@ Quick File Server targets a Linux host running GNOME. The helper is written in T
 | Bun | 1.5.0 | Helper build and tests, Vite browser UI build, JS/TS tooling, local OpenSpec CLI |
 | GJS | 1.90.2 | Desktop application and GJS unit tests |
 | GTK4 / libadwaita / GnomeQR | 4.24.2 / 1.10.0 / 4.0 typelibs | Running the desktop app and manual verification |
-| Avahi tools | `avahi-publish-address` from `avahi-tools` | `.local` alias for manual verification |
+| Avahi | `avahi-daemon` over system D-Bus; `avahi-tools` optional | `.local` alias runtime and manual resolution checks |
+| Flatpak | `flatpak`, `flatpak-builder`, `org.gnome.Platform//51`, `org.gnome.Sdk//51` | Building, installing, and smoke-testing the Flatpak bundle |
+| Xvfb | `xvfb-run` (optional) | Optional GUI startup check in the Flatpak smoke test |
 | OpenSpec | 2.4.2 (installed through `bun install`) | Specification validation |
 
 ### Fedora installation
@@ -21,8 +23,20 @@ Quick File Server targets a Linux host running GNOME. The helper is written in T
 The GNOME runtime libraries and GitHub CLI can be installed with `dnf`:
 
 ```bash
-sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi-tools gh git
+sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi gh git
 ```
+
+For building and smoke-testing the Flatpak bundle, install Flatpak, `flatpak-builder`, and optionally Xvfb:
+
+```bash
+sudo dnf install flatpak flatpak-builder elfutils xorg-x11-server-Xvfb
+flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
+flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51
+```
+
+On Debian or Ubuntu, `flatpak-builder` also needs `elfutils` for the `eu-strip` binary used when stripping build modules.
+
+`avahi-tools` is optional and provides commands such as `avahi-resolve` for manual verification; the application itself talks to Avahi over system D-Bus and does not need `avahi-publish-address`. `iproute2` is not required either, because the helper enumerates local addresses itself.
 
 Install Bun 1.5 or newer using the official instructions at [bun.com/docs/installation](https://bun.com/docs/installation). Verify it with:
 
@@ -32,7 +46,7 @@ bun --version
 
 OpenSpec is a local `devDependency`, so `bun install` provides the version used by the scripts. A global `openspec` installation is optional.
 
-Other Linux distributions need packages providing `gjs`, the GTK4, libadwaita, and GnomeQR typelibs, the `avahi-publish-address` command, Bun, Git, and the GitHub CLI.
+Other Linux distributions need equivalent packages providing `gjs`, the GTK4, libadwaita, and GnomeQR typelibs, Bun, Git, and the GitHub CLI. Hosts that install the Flatpak bundle need only Flatpak and the GNOME Platform runtime; they do not need host `gjs`, Bun, `iproute2`, or `avahi-publish-address`.
 
 ## Setup
 
@@ -70,12 +84,47 @@ All commands run from the repository root.
 | `bun run test` | Runs both helper and GJS test suites |
 | `bun run test:helper` | Runs Bun tests under `tests/helper/` |
 | `bun run test:gjs` | Runs GJS tests under `tests/gjs/` with the local harness |
-| `bun run build` | Builds the browser UI assets and the compiled helper executable |
+| `bun run build` | Builds the browser UI assets and the trimmed helper executable |
 | `bun run build:web` | Builds the React/Vite browser UI into `helper/web/dist/` |
-| `bun run build:helper` | Compiles `helper/src/index.ts` to `build/quick-file-server-helper` |
+| `bun run build:helper` | Compiles `helper/src/index.ts` with `bun build --compile --trim` to `build/quick-file-server-helper` |
 | `bun run validate:specs` | Runs `openspec validate --all --strict` |
+| `./scripts/flatpak-smoke.sh` | Builds the Flatpak bundle, installs it in a temporary user installation, and runs the Flatpak smoke checks |
 
 New TypeScript sources and tests under `helper/src/`, `tests/helper/`, and `helper/web/src/` are picked up automatically by type-checking. The helper and browser UI implement the archived OpenSpec change `add-http-file-server`. `bun run build:web` produces bundled local assets with no CDN or external network requirement; the browser UI uses the Adwaita design language from `@gjsify/adwaita-web` and follows the browser's `prefers-color-scheme`.
+
+The helper build uses Bun's experimental `--trim` flag and is pinned to Bun 1.5.0 through `.bun-version` and `packageManager`. Re-run the trimmed helper tests and Flatpak smoke test whenever the Bun version changes, because trimming behavior and output size can change between Bun releases.
+
+## Flatpak build and installation
+
+The Flatpak manifest at `packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml` packages the prebuilt browser UI from `helper/web/dist/` and the trimmed helper from `build/quick-file-server-helper`. Build those outputs first, then build the bundle from the repository root:
+
+```bash
+bun install --frozen-lockfile
+bun run build
+flatpak-builder \
+  --force-clean \
+  --disable-rofiles-fuse \
+  --state-dir=build/flatpak-state \
+  --repo=build/flatpak-repo \
+  build/flatpak-build \
+  packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml
+flatpak build-bundle \
+  build/flatpak-repo \
+  build/quick-file-server-0.1.0-$(uname -m).flatpak \
+  io.github.luiz_fll.QuickFileServer
+```
+
+This requires `flatpak`, `flatpak-builder`, and `org.gnome.Platform//51` plus `org.gnome.Sdk//51`. Install, run, and optionally remove the local bundle with:
+
+```bash
+flatpak install --user ./build/quick-file-server-0.1.0-$(uname -m).flatpak
+flatpak run io.github.luiz_fll.QuickFileServer
+flatpak uninstall --user io.github.luiz_fll.QuickFileServer
+```
+
+Installed Flatpaks include the GJS app, GTK4/libadwaita/GnomeQR libraries, helper, and browser UI. Hosts running the installed bundle do not need host `gjs`, Bun, `iproute2`, or `avahi-publish-address`; only Flatpak, the declared GNOME runtime, and optionally the host Avahi daemon for `.local` aliases are needed.
+
+To run the automated build/install/smoke verification instead, use `./scripts/flatpak-smoke.sh` as described in [Flatpak smoke test](#flatpak-smoke-test).
 
 ## Project layout
 
@@ -85,12 +134,13 @@ The implementation follows the design in `openspec/changes/archive/2026-12-26-ad
 src/                  GJS desktop app (window, helper client, network, QR, alias)
 helper/src/           Bun HTTP helper (routing, confinement, multipart upload, fs access)
 helper/web/           React/Vite browser UI source and generated dist/ assets served by the helper
+packaging/            Flatpak manifest, desktop entry, AppStream metadata, icons, and launcher
 tests/gjs/            GJS unit tests and the dependency-free test harness
 tests/helper/         Bun unit and integration tests
 adr/                  Accepted architecture decision records
 openspec/             Specs, active changes, archived changes, and schema files
 docs/                 Developer documentation
-scripts/              Setup and GitHub configuration scripts
+scripts/              Setup, Flatpak smoke, and GitHub configuration scripts
 ```
 
 ## Testing
@@ -107,12 +157,30 @@ test('placeholder example', () => {
 });
 ```
 
-Run them with `bun run test:helper`. The helper process tests launch the TypeScript source through Bun by default; to verify the compiled executable instead, set `HELPER_BIN`:
+Run them with `bun run test:helper`. The helper process tests launch the TypeScript source through Bun by default; to verify the trimmed executable that is packaged in the Flatpak instead, set `HELPER_BIN`:
 
 ```bash
 bun run build:helper
 HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper
 ```
+
+The `--trim` compile flag is experimental and version-sensitive; keep Bun pinned to 1.5.0 and run this check after any Bun upgrade.
+
+### Flatpak smoke test
+
+The Flatpak smoke script builds the browser UI and trimmed helper, builds the Flatpak bundle from `packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml`, installs the bundle into a temporary user installation, and verifies the installed metadata, application ID, finish permissions, packaged files, trimmed helper hash, QR typelibs, QR generation, and sandboxed helper HTTP/static/shutdown behavior. It also runs an optional GUI startup check when `xvfb-run` is available. The sandboxed helper test uses only a temporary folder inside the sandbox and never reads or writes host `/mnt` or personal files.
+
+```bash
+./scripts/flatpak-smoke.sh
+```
+
+The script requires `flatpak`, `flatpak-builder`, `org.gnome.Platform//51`, and `org.gnome.Sdk//51`, installed either system-wide or for the user. If you already ran `bun run build`, skip the rebuild stage with:
+
+```bash
+QFS_SMOKE_SKIP_BUILD=1 ./scripts/flatpak-smoke.sh
+```
+
+Set `QFS_SMOKE_KEEP_STATE=1` to keep the temporary build/install state for debugging.
 
 ### Browser UI checks
 
@@ -140,43 +208,154 @@ The runner at `tests/gjs/run.js` discovers all `*.test.js` files under `tests/gj
 
 ### Manual Avahi alias verification
 
-The alias publisher is covered by unit tests with a stub publisher. To verify it against the real Avahi daemon and `avahi-publish-address` on the GNOME host:
+The alias publisher talks to the Avahi daemon over the system D-Bus (`org.freedesktop.Avahi`) and is covered by unit tests with a fake D-Bus client. To verify a source build against the real daemon on the GNOME host:
 
-1. Confirm the daemon is running and the CLI is installed:
+1. Confirm that the daemon is running and the system D-Bus service answers:
 
    ```bash
    systemctl is-active avahi-daemon
-   command -v avahi-publish-address
+   gdbus call --system --dest org.freedesktop.Avahi --object-path / \
+     --method org.freedesktop.Avahi.Server.GetVersionString
    ```
 
-2. Start the app with `gjs -m src/main.js` (or run it through the project’s desktop launcher), choose a shared folder, enable the alias, enter a label such as `quickfiles`, and start the server. The access list and QR code should switch to `http://quickfiles.local:<port>/`.
+2. Start the app with `gjs -m src/main.js`, choose a shared folder, enable the alias, enter a label such as `quickfiles`, and start the server. The access list and QR code should switch to `http://quickfiles.local:<port>/`.
 
-3. From another terminal or device on the same network, resolve and open the alias:
+3. From another terminal or device on the same network, resolve and open the alias. If `avahi-tools` is installed:
 
    ```bash
    avahi-resolve -4 -n quickfiles.local
    curl -I http://quickfiles.local:8080/
    ```
 
-   `avahi-resolve` should return the host’s primary IPv4 address and the HTTP request should reach the helper.
-
-4. Stop the server or switch the alias off. The advertisement should disappear:
+   Without `avahi-tools`, query Avahi over D-Bus:
 
    ```bash
-   avahi-resolve -4 -n quickfiles.local
+   gdbus call --system --dest org.freedesktop.Avahi --object-path / \
+     --method org.freedesktop.Avahi.Server.ResolveHostName -- -1 -1 quickfiles.local -1 0
    ```
 
-   The lookup should fail until the server is started with the alias enabled again.
+   The result should report the host’s primary IPv4 address, and an HTTP request to that address should reach the helper.
 
-5. Verify collision handling by publishing the same name from another process or host with a different address, then enabling that alias in the app:
+4. Stop the server or switch the alias off. The advertisement should disappear: `avahi-resolve -4 -n quickfiles.local` or the `ResolveHostName` call should fail until the server is started with the alias enabled again.
+
+5. Verify collision handling by publishing the same name from another process or host with a different address, then enabling that alias in the app. The following D-Bus test peer publishes `quickfiles.local` at `192.0.2.10` until you stop it with Ctrl+C:
 
    ```bash
-   avahi-publish-address -R quickfiles.local 192.0.2.10
+   gjs -c '
+   const Gio = imports.gi.Gio;
+   const GLib = imports.gi.GLib;
+   const system = imports.system;
+   const loop = new GLib.MainLoop(null, false);
+   const bus = Gio.DBus.system;
+   const call = (path, iface, method, params) => new Promise((resolve, reject) => {
+     bus.call(
+       "org.freedesktop.Avahi", path, iface, method, params, null,
+       Gio.DBusCallFlags.NONE, -1, null,
+       (connection, result) => {
+         try { resolve(connection.call_finish(result)); } catch (error) { reject(error); }
+       },
+     );
+   });
+   (async () => {
+     const reply = await call("/", "org.freedesktop.Avahi.Server", "EntryGroupNew", null);
+     const [group] = reply.deepUnpack();
+     await call(group, "org.freedesktop.Avahi.EntryGroup", "AddAddress",
+       new GLib.Variant("(iiuss)", [-1, -1, 0, "quickfiles.local", "192.0.2.10"]));
+     await call(group, "org.freedesktop.Avahi.EntryGroup", "Commit", null);
+     print("publishing quickfiles.local -> 192.0.2.10; press Ctrl+C to withdraw");
+   })().catch((error) => {
+     printerr(error.message);
+     loop.quit();
+     system.exit(1);
+   });
+   loop.run();
+   '
    ```
 
-   Avahi publishes the first registration; the app should report the name collision, withdraw its own publisher, and keep showing and using the IP-based URL and QR code.
+   Avahi publishes the first registration; the app should report the name collision, withdraw its own advertisement, and keep showing and using the IP-based URL and QR code. Stopping the test peer withdraws its registration.
 
-6. Optionally stop `avahi-daemon` temporarily (or run with the daemon unavailable) and start the server with an alias enabled. The app should report that Avahi is unavailable while the IP-based URL and QR code continue to work. Restore the daemon afterwards.
+6. Optionally stop `avahi-daemon` temporarily (`sudo systemctl stop avahi-daemon`) and start the server with an alias enabled, then restore it with `sudo systemctl start avahi-daemon`. The app should report that Avahi is unavailable while the IP-based URL and QR code continue to work.
+
+### Manual Flatpak verification checklist
+
+The automated smoke test covers packaging, installed metadata, finish permissions, QR typelib availability, and the sandboxed helper. Use this checklist for the desktop, portal, QR, and Avahi scenarios that need a real session and network peers. Verify a release artifact or a locally built bundle; see [Flatpak build and installation](#flatpak-build-and-installation) for build commands.
+
+#### Safe disposable test folders
+
+Never share `/mnt`, `/mnt/Dados`, a home directory, or an existing personal directory. Use only a uniquely named disposable folder and select that exact folder in the file chooser.
+
+1. First create a disposable folder under host `/tmp`:
+
+   ```bash
+   TEST_ROOT="$(mktemp -d /tmp/qfs-flatpak-test-XXXXXX)"
+   printf 'qfs flatpak test marker\n' > "$TEST_ROOT/marker.txt"
+   mkdir "$TEST_ROOT/subdir"
+   printf 'nested\n' > "$TEST_ROOT/subdir/nested.txt"
+   printf 'Selected test folder: %s\n' "$TEST_ROOT"
+   ```
+
+2. For secondary-drive validation, create a separate unique subdirectory on the drive (for example `/mnt/Dados`) and repeat the checks with it:
+
+   ```bash
+   TEST_ROOT="$(mktemp -d /mnt/Dados/qfs-flatpak-test-XXXXXX)"
+   printf 'qfs flatpak test marker\n' > "$TEST_ROOT/marker.txt"
+   mkdir "$TEST_ROOT/subdir"
+   printf 'nested\n' > "$TEST_ROOT/subdir/nested.txt"
+   printf 'Selected test folder: %s\n' "$TEST_ROOT"
+   ```
+
+   Substitute the actual secondary-drive mount point if it is not `/mnt/Dados`. Confirm the printed path is the unique `qfs-flatpak-test-*` subdirectory before selecting it in the dialog.
+
+3. Remove only the confirmed unique test folder, after stopping the server and quitting the app:
+
+   ```bash
+   case "$TEST_ROOT" in
+     /tmp/qfs-flatpak-test-?* | /mnt/Dados/qfs-flatpak-test-?*)
+       rm -rf -- "$TEST_ROOT"
+       ;;
+     *)
+       printf 'Refusing to remove unexpected path: %s\n' "$TEST_ROOT" >&2
+       ;;
+   esac
+   ```
+
+   Do not remove `/mnt`, `/mnt/Dados`, or any path outside that unique folder.
+
+#### Installation, permissions, and launch
+
+- Verify the release checksum and signature before installing a downloaded bundle:
+  `sha256sum -c SHA256SUMS` and `gpg --verify <bundle>.asc <bundle>`.
+- Install with `flatpak install --user ./quick-file-server-0.1.0-$(uname -m).flatpak` and launch with `flatpak run io.github.luiz_fll.QuickFileServer`.
+- Confirm the application window opens under application ID `io.github.luiz_fll.QuickFileServer`; the app must not require host GJS, Bun, `iproute2`, or `avahi-publish-address`.
+- Inspect permissions with `flatpak info --show-permissions io.github.luiz_fll.QuickFileServer`. Confirm network and Avahi system-talk access, desktop display sockets/device access, and no `filesystems=` entry granting `home`, `host`, `/mnt`, `/media`, or other broad host filesystem access.
+
+#### Host path display, portal browsing, download, and uploads
+
+1. Choose the exact `$TEST_ROOT` folder with **Choose Folder…**. The folder label and tooltip should display the host-visible path (`$TEST_ROOT`), not the `/run/user/<uid>/doc/...` portal path. Repeat with a secondary-drive test folder to verify `/mnt/...` host-path resolution.
+2. If host-path resolution is unavailable, the selection must still work, show a clear fallback path or message, and start the server using only the portal path.
+3. Start the server and open the displayed URL from another device or the host browser. Browse into `subdir` and back, download `marker.txt` and `nested.txt`, and confirm the downloaded bytes match the files on the host.
+4. Upload `report.pdf` through the browser and confirm it appears at `$TEST_ROOT/report.pdf` with the expected contents. Upload another file named `report.pdf`; confirm the original is unchanged and the new file is saved as `report (1).pdf`. Also test a name that conflicts with the existing `subdir` directory (for example an upload named `subdir`) and confirm it is auto-renamed rather than overwriting the directory.
+5. After successful uploads and after cancelling or interrupting a larger upload, check for leftover temporary files with `find "$TEST_ROOT" -maxdepth 3 -name '.qfs-upload-*.tmp' -print`. It should print nothing.
+6. Stop the server and confirm the served URLs no longer respond.
+
+#### QR decoding
+
+- Scan the QR code with a phone or decode it with a local QR reader. The decoded URL must match the primary access URL shown in the window, prefer the active IPv4 address, and open the browser listing.
+- With a `.local` alias advertised successfully, the QR code must update to the alias URL. When the alias is disabled or fails, the QR code must fall back to the IP-based URL.
+
+#### Avahi alias advertise, resolve, withdraw, and failures
+
+- With `avahi-daemon` running, enable an alias such as `qfs-check` and start the server. Confirm the app reports it as active, the UI and QR code switch to `http://qfs-check.local:<port>/`, and `avahi-resolve -4 -n qfs-check.local` (or the D-Bus `ResolveHostName` call from [Manual Avahi alias verification](#manual-avahi-alias-verification)) resolves to the host's primary address. Open the alias URL from another device on the same network.
+- Stop the server or disable the alias. Confirm `qfs-check.local` no longer resolves or responds and the advertisement is withdrawn. Start it again and confirm the alias is advertised again.
+- Test collision: stop the server, start a second publisher for the same alias at a different address (the GJS D-Bus peer from step 5 of [Manual Avahi alias verification](#manual-avahi-alias-verification), changing the hostname to `qfs-check.local` and keeping the terminal open), then start the app server with the alias enabled. The app must report the name collision, withdraw its own attempt, and continue showing and using the IP-based URL and QR code. Stop the test peer with Ctrl+C afterwards. If host GJS is unavailable, run the peer inside the app sandbox with `flatpak run --command=gjs io.github.luiz_fll.QuickFileServer -c '<script>'`.
+- Test daemon-down: quit the app, run `sudo systemctl stop avahi-daemon`, relaunch the Flatpak, and start the server with the alias enabled. The app must report that Avahi is unavailable while the IP-based URL and QR code remain usable. Restore the daemon with `sudo systemctl start avahi-daemon` afterwards.
+- Test permission-denied fallback: deny the Flatpak's Avahi system-bus permission with `flatpak override --user --system-no-talk-name=org.freedesktop.Avahi io.github.luiz_fll.QuickFileServer`, confirm it with `flatpak override --user --show io.github.luiz_fll.QuickFileServer`, fully quit and relaunch the app, and start the server with the alias enabled. The app must report that Avahi is unavailable and keep the IP-based URL and QR code working. Restore permissions with `flatpak override --user --reset io.github.luiz_fll.QuickFileServer` before relaunching.
+
+#### Cleanup
+
+- Stop the server, quit the app, stop any collision test peer, restore `avahi-daemon`, and reset any Flatpak overrides.
+- Remove only the confirmed unique `$TEST_ROOT` folder using the guarded command in [Safe disposable test folders](#safe-disposable-test-folders). Never remove `/mnt`, `/mnt/Dados`, or any other directory.
+- Optionally uninstall the test Flatpak with `flatpak uninstall --user io.github.luiz_fll.QuickFileServer`.
 
 ## Git hooks
 
@@ -190,15 +369,16 @@ The repository includes hooks under `.githooks/`:
 
 ## Continuous integration
 
-The workflow in `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It has three jobs:
+The workflow in `.github/workflows/ci.yml` runs on every pull request and on pushes to `main`. It has four jobs:
 
 | Job | Checks |
 | --- | --- |
 | `lint` | `bun run lint`, `bun run typecheck` (helper and browser UI), `bun run validate:specs`, and Markdown link checking with lychee |
-| `helper` | `bun run build:web`, `bun run test:helper`, and the compiled helper build when `helper/src/index.ts` exists |
+| `helper` | Builds the browser UI and trimmed helper, then runs `bun run test:helper` with `HELPER_BIN` pointing at the trimmed executable |
 | `gjs` | Installs GJS, GTK4, and libadwaita from Ubuntu packages and runs `gjs -m tests/gjs/run.js` |
+| `flatpak` | Installs Flatpak, `flatpak-builder`, and GNOME runtime/SDK 51, builds the browser UI and trimmed helper, and runs `./scripts/flatpak-smoke.sh` |
 
-The `lint`, `helper`, and `gjs` checks are required before a pull request can merge into `main`. Running `bun run check` locally covers most failures before you push; link checking and the Ubuntu/GJS environment differences are caught by CI.
+The `lint`, `helper`, `gjs`, and `flatpak` checks are required before a pull request can merge into `main`; rerun `./scripts/setup-github.sh` after workflow check names change to update the repository ruleset. Running `bun run check` locally covers most failures before you push; link checking, the Flatpak build/smoke test, and the Ubuntu/GJS environment differences are caught by CI.
 
 Dependabot checks for Bun devDependency updates and GitHub Actions updates once a week and opens grouped pull requests.
 
@@ -230,7 +410,7 @@ The script updates the GitHub repository settings and creates or updates:
 
 - **Merge settings**: squash merges only, delete branches on merge, allow auto-merge and branch updates, disable the wiki.
 - **Labels**: `task`, `dependencies`, and `area: desktop`, `area: helper`, `area: web-ui`, `area: docs`, `area: workflow`.
-- **Branch ruleset `Protect main`**: blocks branch deletion and force pushes, requires pull requests, requires linear history, allows squash merges only, requires resolved conversations, and requires the `lint`, `helper`, and `gjs` checks with the branch up to date. There are no required reviewer approvals, so a single maintainer can merge their own PR after CI passes.
+- **Branch ruleset `Protect main`**: blocks branch deletion and force pushes, requires pull requests, requires linear history, allows squash merges only, requires resolved conversations, and requires the `lint`, `helper`, `gjs`, and `flatpak` checks with the branch up to date. There are no required reviewer approvals, so a single maintainer can merge their own PR after CI passes.
 
 The script expects the default branch to already be `main`; it stops with instructions if it is not. Commit and push the workflow file before relying on the required checks.
 
@@ -247,13 +427,40 @@ For each active change `<change>`, create issues from the task groups in `opensp
 - Architecture decisions that should persist across changes are recorded as ADRs in `adr/` using `NNNN-kebab-title.md` numbering. Accepted ADR files are not edited later; supersede them with a new ADR instead.
 - Update the README or `docs/` when setup, commands, or the development workflow changes.
 
-## Releases
+## Releases and signing
 
-Release automation is not configured yet. When the project produces installable artifacts, releases will use semantic version tags (`vX.Y.Z`) and GitHub Releases with notes grouped by Conventional Commit types. Keeping PR titles in Conventional Commits format now makes that easier later.
+The release workflow in `.github/workflows/release.yml` runs on `v*` tags. It verifies that the tag uses the `vX.Y.Z` form and that the version matches both `package.json` and the `release` version in `packaging/io.github.luiz_fll.QuickFileServer.metainfo.xml`. It then runs `bun run check`, builds the trimmed helper and runs the helper tests against that executable, builds the Flatpak bundle, generates and verifies `SHA256SUMS`, creates a detached ASCII-armored GPG `.asc` signature for `quick-file-server-<version>-<arch>.flatpak`, and verifies the signature. Only after all of those steps succeed does it create the GitHub Release, upload the three assets, and remove the draft flag. Any version mismatch, failed check, build error, missing signing secret, signing failure, or upload failure stops the workflow without publishing a release (fail closed).
+
+### v0.1.0 release prerequisites
+
+- `package.json` and the AppStream metainfo declare version `0.1.0`, and the release tag is `v0.1.0`. Create and push the tag only after implementation review and explicit approval.
+- Configure the repository release signing secrets. The private key and passphrase must never be committed to Git:
+
+  ```bash
+  gh secret set RELEASE_GPG_PRIVATE_KEY < release-private-key.asc
+  printf '%s' '<key-passphrase>' | gh secret set RELEASE_GPG_PASSPHRASE
+  gh secret set RELEASE_GPG_KEY_ID --body '<fingerprint-or-key-id>'
+  ```
+
+  `RELEASE_GPG_PRIVATE_KEY` is the ASCII-armored private signing key, `RELEASE_GPG_PASSPHRASE` is its passphrase, and `RELEASE_GPG_KEY_ID` is the expected fingerprint or key ID used to verify that the imported secret key is the intended release key. Publish the corresponding public key fingerprint with the release so users can verify the signature. Keep the private key backup and passphrase out of the repository and CI logs.
+- The runner installs Flatpak, `flatpak-builder`, `org.gnome.Platform//51`, and `org.gnome.Sdk//51` before building the bundle. The `v0.1.0` release assets are named `quick-file-server-0.1.0-<arch>.flatpak`, `quick-file-server-0.1.0-<arch>.flatpak.asc`, and `SHA256SUMS`, where `<arch>` is the release runner architecture such as `x86_64`.
+
+### Verify a release locally
+
+```bash
+gpg --verify quick-file-server-0.1.0-x86_64.flatpak.asc quick-file-server-0.1.0-x86_64.flatpak
+sha256sum -c SHA256SUMS
+flatpak install --user ./quick-file-server-0.1.0-x86_64.flatpak
+flatpak run io.github.luiz_fll.QuickFileServer
+```
+
+Import the published release public key first if it is not already in your keyring.
 
 ## Troubleshooting
 
 - **`gjs: command not found`**: install GJS and the GTK4/libadwaita typelibs. On Fedora: `sudo dnf install gjs gtk4 libadwaita gnome-desktop4`.
+- **Flatpak build or smoke test fails** with missing `flatpak-builder`, runtime, or SDK: install `flatpak` and `flatpak-builder`, then install `org.gnome.Platform//51` and `org.gnome.Sdk//51` from Flathub for the system or your user.
+- **Release workflow fails before publishing**: check that `package.json` and the metainfo release version match the tag and that `RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID` are configured correctly; the workflow intentionally publishes nothing when signing or checks fail.
 - **Hooks are not running**: run `git config core.hooksPath .githooks` or rerun `./scripts/setup-dev.sh`.
 - **A commit is rejected by `commit-msg`**: amend the message to `<type>(optional scope): <summary>`.
 - **`bun install --frozen-lockfile` fails**: `package.json` changed without updating `bun.lock`. Run `bun install` and commit `bun.lock`.

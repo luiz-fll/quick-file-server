@@ -1,0 +1,184 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: build, sign, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install development and Flatpak tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            flatpak \
+            flatpak-builder \
+            elfutils \
+            gnupg \
+            gjs \
+            gir1.2-glib-2.0 \
+            gir1.2-gtk-4.0 \
+            gir1.2-adw-1
+          sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo flatpak install --noninteractive -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Verify tag, package, and metainfo versions
+        run: |
+          set -euo pipefail
+          tag_version="${GITHUB_REF_NAME#v}"
+          if [ "$tag_version" = "$GITHUB_REF_NAME" ] ||
+            ! [[ "$tag_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Release tag must use the form vX.Y.Z, got '$GITHUB_REF_NAME'."
+            exit 1
+          fi
+
+          package_version="$(bun -e 'const pkg = await Bun.file("package.json").json(); console.log(pkg.version);')"
+          metainfo_version="$(
+            sed -n 's/.*<release version="\([^"]*\)".*/\1/p' \
+              packaging/io.github.luiz_fll.QuickFileServer.metainfo.xml | head -n 1
+          )"
+
+          if [ "$package_version" != "$tag_version" ] ||
+            [ "$metainfo_version" != "$tag_version" ]; then
+            echo "::error::Release version mismatch: tag='$tag_version' package.json='$package_version' metainfo='$metainfo_version'."
+            exit 1
+          fi
+
+          arch="$(uname -m)"
+          {
+            echo "VERSION=$tag_version"
+            echo "ARCH=$arch"
+            echo "BUNDLE_NAME=quick-file-server-$tag_version-$arch.flatpak"
+          } >> "$GITHUB_ENV"
+
+      - name: Lint, type-check, test, and validate specs
+        run: bun run check
+
+      - name: Build and test trimmed helper
+        run: |
+          bun run build:helper
+          HELPER_BIN="$PWD/build/quick-file-server-helper" bun run test:helper
+
+      - name: Build Flatpak bundle
+        run: |
+          set -euo pipefail
+          state_dir="$RUNNER_TEMP/qfs-flatpak-release"
+          mkdir -p "$state_dir" release
+          flatpak-builder \
+            --force-clean \
+            --disable-rofiles-fuse \
+            --state-dir="$state_dir/builder-state" \
+            --repo="$state_dir/repo" \
+            "$state_dir/build" \
+            packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml
+          flatpak build-bundle \
+            --arch="$ARCH" \
+            "$state_dir/repo" \
+            "release/$BUNDLE_NAME" \
+            io.github.luiz_fll.QuickFileServer
+          test -s "release/$BUNDLE_NAME"
+
+      - name: Generate and verify checksum
+        run: |
+          set -euo pipefail
+          (
+            cd release
+            sha256sum "$BUNDLE_NAME" > SHA256SUMS
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Sign release bundle
+        env:
+          RELEASE_GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}
+          RELEASE_GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+          RELEASE_GPG_KEY_ID: ${{ secrets.RELEASE_GPG_KEY_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "$RELEASE_GPG_PRIVATE_KEY" ] ||
+            [ -z "$RELEASE_GPG_PASSPHRASE" ] ||
+            [ -z "$RELEASE_GPG_KEY_ID" ]; then
+            echo "::error::Release signing secrets RELEASE_GPG_PRIVATE_KEY, RELEASE_GPG_PASSPHRASE, and RELEASE_GPG_KEY_ID are required."
+            exit 1
+          fi
+
+          gnupg_home="$(mktemp -d "$RUNNER_TEMP/gnupg.XXXXXX")"
+          chmod 700 "$gnupg_home"
+          export GNUPGHOME="$gnupg_home"
+          cleanup_signing() {
+            rm -rf "$gnupg_home"
+          }
+          trap cleanup_signing EXIT
+
+          printf '%s\n' "$RELEASE_GPG_PRIVATE_KEY" | gpg --batch --import
+          fingerprint="$(
+            gpg --batch --with-colons --list-secret-keys "$RELEASE_GPG_KEY_ID" 2>/dev/null |
+              awk -F: '$1 == "fpr" { print $10; exit }'
+          )"
+          if [ -z "$fingerprint" ]; then
+            echo "::error::The imported signing key does not match RELEASE_GPG_KEY_ID."
+            exit 1
+          fi
+
+          passphrase_file="$gnupg_home/passphrase"
+          umask 077
+          printf '%s' "$RELEASE_GPG_PASSPHRASE" > "$passphrase_file"
+
+          gpg --batch --yes --pinentry-mode loopback \
+            --passphrase-file "$passphrase_file" \
+            --local-user "$fingerprint" \
+            --armor --detach-sign \
+            --output "release/$BUNDLE_NAME.asc" \
+            "release/$BUNDLE_NAME"
+          gpg --batch --verify "release/$BUNDLE_NAME.asc" "release/$BUNDLE_NAME"
+
+      - name: Verify release artifacts
+        run: |
+          set -euo pipefail
+          test -s "release/$BUNDLE_NAME"
+          test -s "release/$BUNDLE_NAME.asc"
+          test -s "release/SHA256SUMS"
+          (
+            cd release
+            sha256sum -c SHA256SUMS
+          )
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create "$GITHUB_REF_NAME" \
+            --draft \
+            --verify-tag \
+            --title "Quick File Server $VERSION" \
+            --generate-notes
+          gh release upload "$GITHUB_REF_NAME" \
+            "release/$BUNDLE_NAME" \
+            "release/$BUNDLE_NAME.asc" \
+            "release/SHA256SUMS"
+          gh release edit "$GITHUB_REF_NAME" --draft=false
