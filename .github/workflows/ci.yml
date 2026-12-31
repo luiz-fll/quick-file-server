@@ -111,7 +111,7 @@ jobs:
       - name: Install Flatpak, runtime, and SDK
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder
+          sudo apt-get install --no-install-recommends -y flatpak flatpak-builder elfutils
           sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
           sudo flatpak install --noninteractive -y flathub org.gnome.Platform//51 org.gnome.Sdk//51
 

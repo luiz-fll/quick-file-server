@@ -29,10 +29,12 @@ sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi gh git
 For building and smoke-testing the Flatpak bundle, install Flatpak, `flatpak-builder`, and optionally Xvfb:
 
 ```bash
-sudo dnf install flatpak flatpak-builder xorg-x11-server-Xvfb
+sudo dnf install flatpak flatpak-builder elfutils xorg-x11-server-Xvfb
 flatpak remote-add --if-not-exists --user flathub https://flathub.org/repo/flathub.flatpakrepo
 flatpak install --user flathub org.gnome.Platform//51 org.gnome.Sdk//51
 ```
+
+On Debian or Ubuntu, `flatpak-builder` also needs `elfutils` for the `eu-strip` binary used when stripping build modules.
 
 `avahi-tools` is optional and provides commands such as `avahi-resolve` for manual verification; the application itself talks to Avahi over system D-Bus and does not need `avahi-publish-address`. `iproute2` is not required either, because the helper enumerates local addresses itself.
 

@@ -75,7 +75,7 @@ Running from source or building the Flatpak requires a Linux GNOME development h
 On Fedora:
 
 ```bash
-sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi flatpak flatpak-builder
+sudo dnf install gjs gtk4 libadwaita gnome-desktop4 avahi flatpak flatpak-builder elfutils
 ```
 
 `avahi-tools` is optional and only useful for manual checks such as `avahi-resolve`; it is not a runtime dependency. Other Linux distributions need equivalent packages providing GJS, GTK4, libadwaita, and the GnomeQR/GnomeQRGtk 4.0 typelibs. Install Bun 1.5+ from [bun.com/docs/installation](https://bun.com/docs/installation). GitHub CLI and the development tools from `bun.lock` are only needed for contributing and local checks.
