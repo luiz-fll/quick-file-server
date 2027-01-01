@@ -218,7 +218,7 @@ The alias publisher talks to the Avahi daemon over the system D-Bus (`org.freede
      --method org.freedesktop.Avahi.Server.GetVersionString
    ```
 
-2. Start the app with `gjs -m src/main.js`, choose a shared folder, enable the alias, enter a label such as `quickfiles`, and start the server. The access list and QR code should switch to `http://quickfiles.local:<port>/`.
+2. Start the app with `gjs -m src/main.js`, choose a shared folder, enable the alias, enter a label such as `quickfiles`, and start the server. The access list and QR code should switch to `http://quickfiles.local:<port>/`. On a host that already advertises its own `.local` name, such as `fedora.local`, the new alias should still publish without a name collision because it is added with the Avahi no-reverse publish flag.
 
 3. From another terminal or device on the same network, resolve and open the alias. If `avahi-tools` is installed:
 
@@ -260,7 +260,7 @@ The alias publisher talks to the Avahi daemon over the system D-Bus (`org.freede
      const reply = await call("/", "org.freedesktop.Avahi.Server", "EntryGroupNew", null);
      const [group] = reply.deepUnpack();
      await call(group, "org.freedesktop.Avahi.EntryGroup", "AddAddress",
-       new GLib.Variant("(iiuss)", [-1, -1, 0, "quickfiles.local", "192.0.2.10"]));
+       new GLib.Variant("(iiuss)", [-1, -1, 16, "quickfiles.local", "192.0.2.10"]));
      await call(group, "org.freedesktop.Avahi.EntryGroup", "Commit", null);
      print("publishing quickfiles.local -> 192.0.2.10; press Ctrl+C to withdraw");
    })().catch((error) => {
