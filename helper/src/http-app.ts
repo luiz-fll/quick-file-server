@@ -9,15 +9,19 @@ import {
   RootAccess,
 } from './fs-access.ts';
 import { isMultipartFormData, MultipartError } from './multipart.ts';
+import { createRuntimeConfig, type RuntimeConfig } from './runtime-config.ts';
 import { handleUpload, UploadError } from './uploads.ts';
 
 export const STATIC_PREFIX = '/_assets/';
 
 const RESERVED_STATIC_SEGMENT = '_assets';
+const RESERVED_API_SEGMENT = '_api';
+const API_CONFIG_SEGMENT = 'config';
 
 export interface HttpAppOptions {
   rootDir: string;
   webDir: string;
+  runtimeConfig?: RuntimeConfig;
 }
 
 export interface HttpApp {
@@ -191,6 +195,22 @@ function methodNotAllowed(): Response {
   return new Response('405 Method Not Allowed\n', { status: 405, headers });
 }
 
+function handleApiRequest(
+  apiSegments: readonly string[],
+  method: string,
+  runtimeConfig: RuntimeConfig,
+): Response {
+  if (apiSegments[0] === API_CONFIG_SEGMENT && apiSegments.length === 1) {
+    if (method !== 'GET' && method !== 'HEAD') {
+      return methodNotAllowed();
+    }
+    const { displayRoot } = runtimeConfig.getSnapshot();
+    return jsonResponse(200, JSON.stringify({ hostPath: displayRoot }), method);
+  }
+
+  return textResponse(404, '404 not-found\n', method);
+}
+
 function errorResponse(error: unknown, method: string): Response {
   if (
     error instanceof FsAccessError ||
@@ -227,6 +247,7 @@ function serveFile(
 export function createHttpApp(options: HttpAppOptions): HttpApp {
   const rootAccess = new RootAccess(options.rootDir);
   const webAccess = new RootAccess(options.webDir);
+  const runtimeConfig = options.runtimeConfig ?? createRuntimeConfig();
 
   async function handle(request: Request): Promise<Response> {
     const method = request.method.toUpperCase();
@@ -240,6 +261,10 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
       segments = parseRequestPath(rawPath);
     } catch (error) {
       return errorResponse(error, method);
+    }
+
+    if (segments[0] === RESERVED_API_SEGMENT) {
+      return handleApiRequest(segments.slice(1), method, runtimeConfig);
     }
 
     if (segments[0] === RESERVED_STATIC_SEGMENT) {

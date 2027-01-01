@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { parseArgs, validateOptions } from '../../helper/src/index.ts';
+import { parseArgs, parseHelperRequest, validateOptions } from '../../helper/src/index.ts';
 
 const repoRoot = path.resolve(import.meta.dir, '../..');
 const helperEntry = path.join(repoRoot, 'helper/src/index.ts');
@@ -33,6 +33,24 @@ describe('helper argument parsing', () => {
     expect(options.port).toBe(8080);
   });
 
+  test('parses the optional display-root argument verbatim and defaults to null', () => {
+    const withDisplayRoot = parseArgs([
+      '--root',
+      './shared',
+      '--web-dir',
+      './web',
+      '--display-root',
+      '/mnt/data/Shared/',
+    ]);
+    expect(withDisplayRoot.displayRoot).toBe('/mnt/data/Shared/');
+
+    const inline = parseArgs(['--root=./shared', '--web-dir=./web', '--display-root=/host/path']);
+    expect(inline.displayRoot).toBe('/host/path');
+
+    const absent = parseArgs(['--root', './shared', '--web-dir', './web']);
+    expect(absent.displayRoot).toBeNull();
+  });
+
   test('rejects invalid ports, missing arguments, and unknown flags', () => {
     for (const invalidPort of ['0', '65536', '80.5', 'abc', '']) {
       expect(() =>
@@ -49,21 +67,126 @@ describe('helper argument parsing', () => {
     const workspace = makeWorkspace();
 
     expect(() =>
-      validateOptions({ root: workspace.rootDir, port: 8080, webDir: workspace.webDir }),
+      validateOptions({
+        root: workspace.rootDir,
+        port: 8080,
+        webDir: workspace.webDir,
+        displayRoot: null,
+      }),
     ).not.toThrow();
     expect(() =>
       validateOptions({
         root: path.join(workspace.baseDir, 'missing'),
         port: 8080,
         webDir: workspace.webDir,
+        displayRoot: null,
       }),
     ).toThrow();
 
     const rootFile = path.join(workspace.baseDir, 'root-file');
     writeFileSync(rootFile, 'not a directory');
     expect(() =>
-      validateOptions({ root: rootFile, port: 8080, webDir: workspace.webDir }),
+      validateOptions({
+        root: rootFile,
+        port: 8080,
+        webDir: workspace.webDir,
+        displayRoot: null,
+      }),
     ).toThrow();
+  });
+});
+
+describe('helper stdin request parsing', () => {
+  test('parses list-addresses requests with string or numeric ids', () => {
+    expect(parseHelperRequest(JSON.stringify({ type: 'list-addresses', id: 1 }))).toEqual({
+      type: 'request',
+      request: { type: 'list-addresses', id: 1 },
+    });
+    expect(parseHelperRequest(JSON.stringify({ type: 'list-addresses', id: 'abc' }))).toEqual({
+      type: 'request',
+      request: { type: 'list-addresses', id: 'abc' },
+    });
+  });
+
+  test('rejects list-addresses requests without a valid id', () => {
+    for (const line of [
+      JSON.stringify({ type: 'list-addresses' }),
+      JSON.stringify({ type: 'list-addresses', id: '' }),
+      JSON.stringify({ type: 'list-addresses', id: null }),
+      JSON.stringify({ type: 'list-addresses', id: Number.NaN }),
+    ]) {
+      const result = parseHelperRequest(line);
+      expect(result.type).toBe('error');
+      if (result.type === 'error') {
+        expect(result.message).toContain('list-addresses');
+      }
+    }
+  });
+
+  test('parses configure requests with optional id and displayRoot', () => {
+    expect(
+      parseHelperRequest(
+        JSON.stringify({ type: 'configure', id: 7, displayRoot: '/mnt/data/Shared' }),
+      ),
+    ).toEqual({
+      type: 'request',
+      request: { type: 'configure', id: 7, displayRoot: '/mnt/data/Shared' },
+    });
+
+    expect(
+      parseHelperRequest(JSON.stringify({ type: 'configure', id: 'cfg-2', displayRoot: null })),
+    ).toEqual({
+      type: 'request',
+      request: { type: 'configure', id: 'cfg-2', displayRoot: null },
+    });
+
+    expect(parseHelperRequest(JSON.stringify({ type: 'configure', displayRoot: '/host' }))).toEqual(
+      {
+        type: 'request',
+        request: { type: 'configure', displayRoot: '/host' },
+      },
+    );
+
+    expect(parseHelperRequest(JSON.stringify({ type: 'configure', id: 'only-id' }))).toEqual({
+      type: 'request',
+      request: { type: 'configure', id: 'only-id' },
+    });
+
+    expect(parseHelperRequest(JSON.stringify({ type: 'configure' }))).toEqual({
+      type: 'request',
+      request: { type: 'configure' },
+    });
+  });
+
+  test('rejects configure requests with an invalid displayRoot or id', () => {
+    const invalidDisplayRoot = parseHelperRequest(
+      JSON.stringify({ type: 'configure', id: 'bad', displayRoot: 42 }),
+    );
+    expect(invalidDisplayRoot.type).toBe('error');
+    if (invalidDisplayRoot.type === 'error') {
+      expect(invalidDisplayRoot.id).toBe('bad');
+      expect(invalidDisplayRoot.message).toContain('displayRoot');
+    }
+
+    const invalidId = parseHelperRequest(
+      JSON.stringify({ type: 'configure', id: '', displayRoot: '/host' }),
+    );
+    expect(invalidId.type).toBe('error');
+    if (invalidId.type === 'error') {
+      expect(invalidId.message).toContain('configure');
+    }
+  });
+
+  test('rejects malformed JSON, non-objects, and unknown request types', () => {
+    expect(parseHelperRequest('not json').type).toBe('error');
+    expect(parseHelperRequest('   ').type).toBe('error');
+    expect(parseHelperRequest(JSON.stringify([])).type).toBe('error');
+    const unknown = parseHelperRequest(JSON.stringify({ type: 'frobnicate', id: 3 }));
+    expect(unknown.type).toBe('error');
+    if (unknown.type === 'error') {
+      expect(unknown.id).toBe(3);
+      expect(unknown.message).toContain('frobnicate');
+    }
   });
 });
 
@@ -238,6 +361,73 @@ describe('helper process lifecycle', () => {
         helper.proc.exited,
         3000,
         'Helper did not exit when stdin closed after control requests',
+      );
+      expect(exitCode).toBe(0);
+    } finally {
+      await stopHelper(helper);
+    }
+  });
+
+  test('serves config seeded by --display-root and applies runtime configure updates', async () => {
+    const workspace = makeWorkspace();
+    const port = await findFreePort();
+    const helper = startHelper([
+      '--root',
+      workspace.rootDir,
+      '--port',
+      String(port),
+      '--web-dir',
+      workspace.webDir,
+      // Intentionally non-existent in the test sandbox: it is an opaque label.
+      '--display-root',
+      '/mnt/data/Shared',
+    ]);
+
+    try {
+      const ready = await readJsonLine(helper.reader);
+      expect(ready.type).toBe('ready');
+
+      const initialResponse = await fetch(`http://127.0.0.1:${port}/_api/config`);
+      const initialBody = await initialResponse.text();
+      expect(initialResponse.status).toBe(200);
+      expect(initialResponse.headers.get('cache-control')).toBe('no-store');
+      expect(initialBody).toBe(JSON.stringify({ hostPath: '/mnt/data/Shared' }));
+      expect(initialBody).not.toContain(workspace.rootDir);
+
+      await writeHelperLine(
+        helper,
+        JSON.stringify({ type: 'configure', id: 'cfg-1', displayRoot: '/media/new/Path' }),
+      );
+      const configured = await readJsonLine(helper.reader);
+      expect(configured).toEqual({ type: 'configured', id: 'cfg-1' });
+
+      const updatedResponse = await fetch(`http://127.0.0.1:${port}/_api/config`);
+      expect(await updatedResponse.json()).toEqual({ hostPath: '/media/new/Path' });
+
+      await writeHelperLine(helper, JSON.stringify({ type: 'configure', displayRoot: null }));
+      const configuredWithoutId = await readJsonLine(helper.reader);
+      expect(configuredWithoutId).toEqual({ type: 'configured' });
+
+      const clearedResponse = await fetch(`http://127.0.0.1:${port}/_api/config`);
+      expect(await clearedResponse.json()).toEqual({ hostPath: null });
+
+      await writeHelperLine(
+        helper,
+        JSON.stringify({ type: 'configure', id: 'bad-cfg', displayRoot: 42 }),
+      );
+      const invalid = await readJsonLine(helper.reader);
+      expect(invalid.type).toBe('error');
+      expect(invalid.id).toBe('bad-cfg');
+      expect(invalid.code).toBe('invalid-request');
+
+      const unchangedResponse = await fetch(`http://127.0.0.1:${port}/_api/config`);
+      expect(await unchangedResponse.json()).toEqual({ hostPath: null });
+
+      helper.proc.stdin.end();
+      const exitCode = await withTimeout(
+        helper.proc.exited,
+        3000,
+        'Helper did not exit when stdin closed after configure requests',
       );
       expect(exitCode).toBe(0);
     } finally {

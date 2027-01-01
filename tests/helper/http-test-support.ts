@@ -3,6 +3,7 @@ import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createHttpApp } from '../../helper/src/http-app.ts';
+import type { RuntimeConfig } from '../../helper/src/runtime-config.ts';
 
 export interface TestWorkspace {
   baseDir: string;
@@ -72,8 +73,21 @@ export async function fetchDirectoryListing(
   return (await response.json()) as DirectoryListingPayload;
 }
 
-export function startTestServer(workspace: TestWorkspace): TestServer {
-  const app = createHttpApp({ rootDir: workspace.rootDir, webDir: workspace.webDir });
+export interface StartTestServerOptions {
+  runtimeConfig?: RuntimeConfig;
+  rootDir?: string;
+  webDir?: string;
+}
+
+export function startTestServer(
+  workspace: TestWorkspace,
+  options: StartTestServerOptions = {},
+): TestServer {
+  const app = createHttpApp({
+    rootDir: options.rootDir ?? workspace.rootDir,
+    webDir: options.webDir ?? workspace.webDir,
+    runtimeConfig: options.runtimeConfig,
+  });
   const server = Bun.serve({
     hostname: '127.0.0.1',
     port: 0,

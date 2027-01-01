@@ -1,9 +1,9 @@
 ## 1. Runtime configuration and the `/_api` namespace
 
-- [ ] 1.1 Add `helper/src/runtime-config.ts` with a mutable `displayRoot: string | null` holder (structured so `writeEnabled`/`maxUploadBytes` can be added later), a `configure(patch)` updater, and a snapshot getter; add unit tests for defaults and updates.
-- [ ] 1.2 Add the optional `--display-root <path>` argument in `helper/src/index.ts`, seed the runtime config, and extend the stdin JSON protocol with a `configure` request/response (`{type:'configure', id?, displayRoot?}` → `{type:'configured', id?}`) without breaking `list-addresses`; update `parseHelperRequest` types and tests.
-- [ ] 1.3 In `helper/src/http-app.ts`, reserve the first segment `_api` before `RootAccess` resolution and add `GET /_api/config` returning `{ hostPath }` from runtime config with `Cache-Control: no-store`; assert the internal root and portal path are never serialized.
-- [ ] 1.4 Add helper tests covering config default `null`, the `--display-root` value, a runtime `configure` update, and that unknown `/_api` routes return a clear `404`/`405`.
+- [x] 1.1 Add `helper/src/runtime-config.ts` with a mutable `displayRoot: string | null` holder (structured so `writeEnabled`/`maxUploadBytes` can be added later), a `configure(patch)` updater, and a snapshot getter; add unit tests for defaults and updates.
+- [x] 1.2 Add the optional `--display-root <path>` argument in `helper/src/index.ts`, seed the runtime config, and extend the stdin JSON protocol with a `configure` request/response (`{type:'configure', id?, displayRoot?}` → `{type:'configured', id?}`) without breaking `list-addresses`; update `parseHelperRequest` types and tests.
+- [x] 1.3 In `helper/src/http-app.ts`, reserve the first segment `_api` before `RootAccess` resolution and add `GET /_api/config` returning `{ hostPath }` from runtime config with `Cache-Control: no-store`; assert the internal root and portal path are never serialized.
+- [x] 1.4 Add helper tests covering config default `null`, the `--display-root` value, a runtime `configure` update, and that unknown `/_api` routes return a clear `404`/`405`.
 
 ## 2. Inline open versus forced download and content typing
 
