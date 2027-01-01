@@ -8,7 +8,7 @@ Lets clients upload one or more files into the directory they are viewing while 
 
 ### Requirement: Upload files into the viewed directory
 
-The browser interface SHALL let a client select one or more files and upload them into the directory currently being viewed. After a successful upload, the uploaded entry SHALL appear in the directory listing and be downloadable. The server MUST accept uploads over HTTP without requiring client-side installation.
+The browser interface SHALL let a client select and upload one or more files into the viewed directory without client-side installation. Successful uploads SHALL appear in the listing and be downloadable. Uploads, auto-renaming, temporary files, and cleanup SHALL also work for folders selected through the Flatpak portal.
 
 #### Scenario: Upload a single file
 - **GIVEN** a client is viewing an empty directory
@@ -24,6 +24,11 @@ The browser interface SHALL let a client select one or more files and upload the
 - **GIVEN** a client is viewing the `Documents/` subfolder
 - **WHEN** the client uploads `notes.txt`
 - **THEN** `notes.txt` appears in `Documents/` and not in the shared root
+
+#### Scenario: Upload into a Flatpak-selected folder
+- **GIVEN** the application runs from the Flatpak bundle and the shared folder was selected through the file chooser portal
+- **WHEN** a client uploads a conflicting file name into that folder
+- **THEN** the upload is saved under the first available auto-renamed name in the host folder, the original file remains unchanged, and no temporary file remains
 
 ### Requirement: Automatically rename conflicting upload names
 

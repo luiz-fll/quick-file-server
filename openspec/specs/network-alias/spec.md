@@ -27,7 +27,7 @@ The application SHALL let the host user configure an optional human-readable hos
 
 ### Requirement: Advertise the alias over mDNS while the server runs
 
-When an alias is configured and the server is running, the application SHALL advertise `<alias>.local` on the local network via mDNS/Avahi so clients can resolve it to the host's network address, and SHALL advertise it only while the server is running and the alias is enabled. Stopping the server, disabling the alias, changing the alias, or quitting the application SHALL withdraw the previous advertisement.
+When an alias is configured and the server is running, the application SHALL advertise `<alias>.local` on the local network via mDNS/Avahi and SHALL advertise it only while the server is running and the alias is enabled. Stopping the server, disabling or changing the alias, or quitting the application SHALL withdraw the previous advertisement. In Flatpak, advertising SHALL use the host Avahi service without requiring the `avahi-publish-address` command.
 
 #### Scenario: Client resolves the alias
 - **GIVEN** the user configured `quickfiles` and the server is running on port `8080`
@@ -44,9 +44,14 @@ When an alias is configured and the server is running, the application SHALL adv
 - **WHEN** the user changes the alias to `files` while the server is running
 - **THEN** `files.local` is advertised and the previous `quickfiles.local` advertisement is withdrawn
 
+#### Scenario: Alias advertised from the installed Flatpak
+- **GIVEN** the application is installed as a Flatpak with Avahi running on the host and no `avahi-publish-address` command available
+- **WHEN** the user enables `quickfiles` and starts the server
+- **THEN** `quickfiles.local` is advertised through Avahi and resolves to the primary local-network address
+
 ### Requirement: Report alias advertising failures without breaking IP access
 
-If the alias cannot be advertised—because Avahi or mDNS is unavailable on the host or the requested name is already in use on the network—the application SHALL report the failure clearly to the host user. In that case the IP-based access URL SHALL remain available and usable, and the QR code SHALL fall back to the IP-based URL.
+If the alias cannot be advertised—because Avahi or mDNS is unavailable on the host, the sandbox cannot access the Avahi service, or the requested name is already in use on the network—the application SHALL report the failure clearly to the host user. In that case the IP-based access URL SHALL remain available and usable, and the QR code SHALL fall back to the IP-based URL.
 
 #### Scenario: Alias already in use
 - **GIVEN** another device on the local network already advertises `quickfiles.local`
@@ -57,3 +62,8 @@ If the alias cannot be advertised—because Avahi or mDNS is unavailable on the 
 - **GIVEN** the Avahi daemon is not running on the host
 - **WHEN** the user enables an alias and starts the server
 - **THEN** the application reports that the alias could not be advertised while the server still starts and serves clients through the IP-based URL
+
+#### Scenario: Avahi service access denied in Flatpak
+- **GIVEN** the Flatpak cannot reach the host Avahi service
+- **WHEN** the user enables an alias and starts the server
+- **THEN** the application reports that Avahi is unavailable, keeps the IP-based URL usable, and shows that URL in the QR code
