@@ -20,4 +20,4 @@
 
 - [x] 4.1 Run `bun run lint`, `bun run typecheck`, `bun run test`, and `bun run validate:specs`; run `openspec validate fix-portal-path-and-avahi-alias --type change --strict` and fix any failures
 - [x] 4.2 Build and install the `v0.1.1` Flatpak locally or in CI, run the Flatpak smoke test, and verify the real portal folder selection shows the host path (not the document-portal path or a duplicated folder name) and the alias advertises/withdraws correctly in the installed sandbox
-- [ ] 4.3 After implementation review and explicit user approval, tag `v0.1.1` and confirm the release workflow publishes the signed bundle, checksum, and detached signature
+- [x] 4.3 After implementation review and explicit user approval, tag `v0.1.1` and confirm the release workflow publishes the signed bundle, checksum, and detached signature
