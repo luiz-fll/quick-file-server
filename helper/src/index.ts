@@ -3,14 +3,16 @@ import { accessSync, constants, statSync } from 'node:fs';
 import path from 'node:path';
 import { createHttpApp } from './http-app.ts';
 import { enumerateLocalAddresses, type LocalAddressEntry } from './network.ts';
+import { createRuntimeConfig } from './runtime-config.ts';
 
 const USAGE =
-  'Usage: quick-file-server-helper --root <shared-dir> [--port <1-65535>] --web-dir <assets-dir>';
+  'Usage: quick-file-server-helper --root <shared-dir> [--port <1-65535>] --web-dir <assets-dir> [--display-root <host-path>]';
 
 export interface HelperOptions {
   root: string;
   port: number;
   webDir: string;
+  displayRoot: string | null;
 }
 
 export type RequestId = string | number;
@@ -18,9 +20,12 @@ export type RequestId = string | number;
 export type HelperMessage =
   | { type: 'ready'; port: number }
   | { type: 'error'; code: string; message: string; id?: RequestId }
-  | { type: 'addresses'; id: RequestId; addresses: LocalAddressEntry[] };
+  | { type: 'addresses'; id: RequestId; addresses: LocalAddressEntry[] }
+  | { type: 'configured'; id?: RequestId };
 
-export type HelperRequest = { type: 'list-addresses'; id: RequestId };
+export type HelperRequest =
+  | { type: 'list-addresses'; id: RequestId }
+  | { type: 'configure'; id?: RequestId; displayRoot?: string | null };
 
 export type HelperRequestParseResult =
   { type: 'request'; request: HelperRequest } | { type: 'error'; message: string; id?: RequestId };
@@ -48,26 +53,59 @@ export function parseHelperRequest(line: string): HelperRequestParseResult {
     return { type: 'error', message: `Unexpected helper request: ${trimmed}` };
   }
 
-  const candidate = parsed as { type?: unknown; id?: unknown };
-  if (candidate.type !== 'list-addresses') {
-    return {
-      type: 'error',
-      message:
-        typeof candidate.type === 'string'
-          ? `Unknown helper request type '${candidate.type}'.`
-          : `Unknown helper request: ${trimmed}`,
-      ...(isValidRequestId(candidate.id) ? { id: candidate.id } : {}),
-    };
+  const candidate = parsed as Record<string, unknown>;
+  const requestType = candidate.type;
+
+  if (requestType === 'list-addresses') {
+    if (!isValidRequestId(candidate.id)) {
+      return {
+        type: 'error',
+        message: `Helper request 'list-addresses' requires a valid id: ${trimmed}`,
+      };
+    }
+
+    return { type: 'request', request: { type: 'list-addresses', id: candidate.id } };
   }
 
-  if (!isValidRequestId(candidate.id)) {
-    return {
-      type: 'error',
-      message: `Helper request 'list-addresses' requires a valid id: ${trimmed}`,
-    };
+  if (requestType === 'configure') {
+    if (candidate.id !== undefined && !isValidRequestId(candidate.id)) {
+      return {
+        type: 'error',
+        message: `Helper request 'configure' has an invalid id: ${trimmed}`,
+      };
+    }
+
+    let displayRoot: string | null | undefined;
+    if (Object.hasOwn(candidate, 'displayRoot')) {
+      const value = candidate.displayRoot;
+      if (value !== null && typeof value !== 'string') {
+        return {
+          type: 'error',
+          message: `Helper request 'configure' displayRoot must be a string or null: ${trimmed}`,
+          ...(isValidRequestId(candidate.id) ? { id: candidate.id } : {}),
+        };
+      }
+      displayRoot = value;
+    }
+
+    const request: Extract<HelperRequest, { type: 'configure' }> = { type: 'configure' };
+    if (isValidRequestId(candidate.id)) {
+      request.id = candidate.id;
+    }
+    if (displayRoot !== undefined) {
+      request.displayRoot = displayRoot;
+    }
+    return { type: 'request', request };
   }
 
-  return { type: 'request', request: { type: 'list-addresses', id: candidate.id } };
+  return {
+    type: 'error',
+    message:
+      typeof requestType === 'string'
+        ? `Unknown helper request type '${requestType}'.`
+        : `Unknown helper request: ${trimmed}`,
+    ...(isValidRequestId(candidate.id) ? { id: candidate.id } : {}),
+  };
 }
 
 export class ArgumentError extends Error {
@@ -81,6 +119,7 @@ export function parseArgs(argv: string[]): HelperOptions {
   let root: string | undefined;
   let portValue: string | undefined;
   let webDir: string | undefined;
+  let displayRoot: string | undefined;
 
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -118,6 +157,9 @@ export function parseArgs(argv: string[]): HelperOptions {
       case '--web-dir':
         webDir = takeValue();
         break;
+      case '--display-root':
+        displayRoot = takeValue();
+        break;
       default:
         throw new ArgumentError(`Unknown argument '${arg}'. ${USAGE}`);
     }
@@ -134,6 +176,8 @@ export function parseArgs(argv: string[]): HelperOptions {
     root: path.resolve(root),
     port: parsePort(portValue ?? '8080'),
     webDir: path.resolve(webDir),
+    // Kept verbatim: it is an opaque display label, never a path to resolve.
+    displayRoot: displayRoot ?? null,
   };
 }
 
@@ -216,9 +260,15 @@ async function run(): Promise<void> {
     return;
   }
 
+  const runtimeConfig = createRuntimeConfig({ displayRoot: options.displayRoot });
+
   let httpApp: ReturnType<typeof createHttpApp>;
   try {
-    httpApp = createHttpApp({ rootDir: options.root, webDir: options.webDir });
+    httpApp = createHttpApp({
+      rootDir: options.root,
+      webDir: options.webDir,
+      runtimeConfig,
+    });
   } catch (error) {
     writeMessage({
       type: 'error',
@@ -318,13 +368,24 @@ async function run(): Promise<void> {
       return;
     }
 
+    const request = result.request;
+    if (request.type === 'configure') {
+      // An omitted displayRoot arrives as `undefined`, which configure treats
+      // as "no change"; an explicit null clears it.
+      runtimeConfig.configure({ displayRoot: request.displayRoot });
+      const message: HelperMessage =
+        request.id === undefined ? { type: 'configured' } : { type: 'configured', id: request.id };
+      writeMessage(message);
+      return;
+    }
+
     try {
       const addresses = enumerateLocalAddresses();
-      writeMessage({ type: 'addresses', id: result.request.id, addresses });
+      writeMessage({ type: 'addresses', id: request.id, addresses });
     } catch (error) {
       writeMessage({
         type: 'error',
-        id: result.request.id,
+        id: request.id,
         code: 'address-enumeration-failed',
         message: `Could not enumerate local addresses: ${describeError(error)}`,
       });
