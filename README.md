@@ -56,11 +56,11 @@ bun run check
 
 ### Installing the Flatpak release
 
-The published `v0.1.0` release provides `quick-file-server-0.1.0-<arch>.flatpak`, its detached `quick-file-server-0.1.0-<arch>.flatpak.asc` signature, and `SHA256SUMS` on GitHub Releases. Install the GNOME runtime if it is not already present, then install and run the bundle:
+The published `v0.1.1` release provides `quick-file-server-0.1.1-<arch>.flatpak`, its detached `quick-file-server-0.1.1-<arch>.flatpak.asc` signature, and `SHA256SUMS` on GitHub Releases. Install the GNOME runtime if it is not already present, then install and run the bundle:
 
 ```bash
 flatpak install flathub org.gnome.Platform//51
-flatpak install --user ./quick-file-server-0.1.0-x86_64.flatpak
+flatpak install --user ./quick-file-server-0.1.1-x86_64.flatpak
 flatpak run io.github.luiz_fll.QuickFileServer
 ```
 
@@ -104,7 +104,7 @@ flatpak-builder \
   packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml
 flatpak build-bundle \
   build/flatpak-repo \
-  build/quick-file-server-0.1.0-$(uname -m).flatpak \
+  build/quick-file-server-0.1.1-$(uname -m).flatpak \
   io.github.luiz_fll.QuickFileServer
 ```
 
@@ -167,10 +167,10 @@ To use a helper or browser UI build from another location, set `QUICK_FILE_SERVE
 
 ## Releases
 
-Releases are built by `.github/workflows/release.yml` from `v*` tags and published on GitHub Releases only after version checks, lint, type-checking, tests against the trimmed helper, OpenSpec validation, Flatpak build, checksum generation, and GPG signing succeed. The `v0.1.0` release produces:
+Releases are built by `.github/workflows/release.yml` from `v*` tags and published on GitHub Releases only after version checks, lint, type-checking, tests against the trimmed helper, OpenSpec validation, Flatpak build, checksum generation, and GPG signing succeed. The `v0.1.1` release produces:
 
-- `quick-file-server-0.1.0-<arch>.flatpak`
-- `quick-file-server-0.1.0-<arch>.flatpak.asc` (detached ASCII-armored GPG signature)
+- `quick-file-server-0.1.1-<arch>.flatpak`
+- `quick-file-server-0.1.1-<arch>.flatpak.asc` (detached ASCII-armored GPG signature)
 - `SHA256SUMS`
 
 Release signing requires repository secrets `RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID`; the workflow fails closed without publishing if any secret is missing, the tag/package/AppStream versions disagree, or signing fails. See [Releases and signing](docs/development.md#releases-and-signing) for key setup and local verification commands.

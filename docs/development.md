@@ -110,14 +110,14 @@ flatpak-builder \
   packaging/flatpak/io.github.luiz_fll.QuickFileServer.yml
 flatpak build-bundle \
   build/flatpak-repo \
-  build/quick-file-server-0.1.0-$(uname -m).flatpak \
+  build/quick-file-server-0.1.1-$(uname -m).flatpak \
   io.github.luiz_fll.QuickFileServer
 ```
 
 This requires `flatpak`, `flatpak-builder`, and `org.gnome.Platform//51` plus `org.gnome.Sdk//51`. Install, run, and optionally remove the local bundle with:
 
 ```bash
-flatpak install --user ./build/quick-file-server-0.1.0-$(uname -m).flatpak
+flatpak install --user ./build/quick-file-server-0.1.1-$(uname -m).flatpak
 flatpak run io.github.luiz_fll.QuickFileServer
 flatpak uninstall --user io.github.luiz_fll.QuickFileServer
 ```
@@ -325,7 +325,7 @@ Never share `/mnt`, `/mnt/Dados`, a home directory, or an existing personal dire
 
 - Verify the release checksum and signature before installing a downloaded bundle:
   `sha256sum -c SHA256SUMS` and `gpg --verify <bundle>.asc <bundle>`.
-- Install with `flatpak install --user ./quick-file-server-0.1.0-$(uname -m).flatpak` and launch with `flatpak run io.github.luiz_fll.QuickFileServer`.
+- Install with `flatpak install --user ./quick-file-server-0.1.1-$(uname -m).flatpak` and launch with `flatpak run io.github.luiz_fll.QuickFileServer`.
 - Confirm the application window opens under application ID `io.github.luiz_fll.QuickFileServer`; the app must not require host GJS, Bun, `iproute2`, or `avahi-publish-address`.
 - Inspect permissions with `flatpak info --show-permissions io.github.luiz_fll.QuickFileServer`. Confirm network and Avahi system-talk access, desktop display sockets/device access, and no `filesystems=` entry granting `home`, `host`, `/mnt`, `/media`, or other broad host filesystem access.
 
@@ -372,6 +372,23 @@ Environment-dependent results:
 - The optional Xvfb GUI startup stage in `./scripts/flatpak-smoke.sh` was skipped because `xvfb-run` is not installed on the host.
 - Interactive checklist scenarios that require a human file-chooser interaction, a physical QR scan, or a second device/network peer (portal folder selection, `/mnt/Dados` host-path display, uploads/auto-rename/temp cleanup, alias resolution/collision/daemon-down/permission-denied fallback) were not executed in this non-interactive validation session. They remain to be performed by a maintainer on a desktop host with a second network peer before publishing the release.
 - The release signing secrets (`RELEASE_GPG_PRIVATE_KEY`, `RELEASE_GPG_PASSPHRASE`, and `RELEASE_GPG_KEY_ID`) are configured in GitHub Actions outside the repository, and the `v0.1.0` tag triggers the release workflow to publish the signed bundle, checksum, and detached signature.
+
+#### v0.1.1 verification record (2027-01-01)
+
+Validation ran on Fedora 45 (`x86_64`) with Bun 1.5.0, GJS 1.90.2, Flatpak 1.18.6, flatpak-builder 1.4.12, xdg-desktop-portal 1.22.2, and the user-installed `org.gnome.Platform//51` and `org.gnome.Sdk//51` runtimes:
+
+- `bun run check` passed: Biome and markdownlint, type-checking, the browser build, 65 helper tests, and 69 GJS tests. `openspec validate fix-portal-path-and-avahi-alias --type change --strict` and `bun run validate:specs` passed.
+- `./scripts/flatpak-smoke.sh` passed with `EXPECTED_VERSION=0.1.1`: it rebuilt the browser UI and trimmed helper, built and installed the bundle into the user Flatpak installation, and verified the application ID/runtime/command, the AppStream `0.1.1` release entry, minimal permissions (`shared=ipc;network;`, `sockets=fallback-x11;wayland;`, `devices=dri;`, and `org.freedesktop.Avahi=talk`, with no `--filesystem` entry), packaged sources and web assets, the trimmed-helper hash, in-sandbox GnomeQR generation, and sandboxed helper HTTP/static/shutdown behavior, before uninstalling its test app. The metainfo also passes `appstreamcli validate --pedantic`.
+- Real document-portal verification in the installed sandbox: against live portal documents created by actual folder-chooser selections (`~/Downloads/screenshots`, `~/Downloads`, `~/Imagens`, and a localized Desktop folder), the packaged `resolveFolderHostPath` returned the host path for the selected `/run/user/<uid>/doc/<id>/<folder>` path and for the equivalent `/run/flatpak/doc/<id>/<folder>` path. Nested subfolders resolved without duplicating the folder basename, and the GIO hex-escaped non-ASCII Desktop path decoded correctly. The sandboxed helper also listed a real portal folder and downloaded a file through its portal root over HTTP.
+- Real Avahi verification in the installed sandbox: the packaged `AliasManager` published a disposable `qfs-v011-check.local` alias for the host's primary LAN IPv4 with `AVAHI_PUBLISH_NO_REVERSE` (`16`), reached the active state without a collision, resolved from the host with `avahi-resolve`, coexisted with the existing `fedora.local` record, and was withdrawn so the name stopped resolving after stop/destroy.
+- A short launch of the installed `0.1.1` app under the active GNOME Wayland session stayed running without console errors.
+
+Environment-dependent results and follow-up checks:
+
+- The maintainer completed the live file-chooser check in the installed `0.1.1` app on 2027-01-01: after choosing a real folder, the folder label and tooltip showed the host-visible path, with no `/run/user/<uid>/doc/...` or `/run/flatpak/doc/...` path and no duplicated folder basename. The label's pending/success/fallback rendering is additionally covered by `tests/gjs/window-validation.test.js`.
+- A physical QR scan, a second-device HTTP/mDNS client, and the alias collision, daemon-down, and permission-denied UI fallbacks remain manual/network-peer checks; collision classification and the full withdrawal lifecycle are covered by `tests/gjs/alias.test.js`.
+- The optional Xvfb GUI startup stage in `./scripts/flatpak-smoke.sh` was skipped because `xvfb-run` is not installed on the host; the real-session launch above covers basic startup.
+- Maintainer approval to tag and release `v0.1.1` was granted on 2027-01-01 after reviewing these results. The `v0.1.1` tag is created from the merged release commit, and the release workflow publishes the signed `quick-file-server-0.1.1-<arch>.flatpak`, `quick-file-server-0.1.1-<arch>.flatpak.asc`, and `SHA256SUMS`. Publication is confirmed and task 4.3 is checked only after that workflow succeeds.
 
 ## Git hooks
 
@@ -447,9 +464,9 @@ For each active change `<change>`, create issues from the task groups in `opensp
 
 The release workflow in `.github/workflows/release.yml` runs on `v*` tags. It verifies that the tag uses the `vX.Y.Z` form and that the version matches both `package.json` and the `release` version in `packaging/io.github.luiz_fll.QuickFileServer.metainfo.xml`. It then runs `bun run check`, builds the trimmed helper and runs the helper tests against that executable, builds the Flatpak bundle, generates and verifies `SHA256SUMS`, creates a detached ASCII-armored GPG `.asc` signature for `quick-file-server-<version>-<arch>.flatpak`, and verifies the signature. Only after all of those steps succeed does it create the GitHub Release, upload the three assets, and remove the draft flag. Any version mismatch, failed check, build error, missing signing secret, signing failure, or upload failure stops the workflow without publishing a release (fail closed).
 
-### v0.1.0 release prerequisites
+### v0.1.1 release prerequisites
 
-- `package.json` and the AppStream metainfo declare version `0.1.0`, and the release tag is `v0.1.0`. Create and push the tag only after implementation review and explicit approval.
+- `package.json` and the AppStream metainfo declare version `0.1.1`, and the release tag is `v0.1.1`. Create and push the tag only after implementation review and explicit approval.
 - Configure the repository release signing secrets. The private key and passphrase must never be committed to Git:
 
   ```bash
@@ -459,14 +476,14 @@ The release workflow in `.github/workflows/release.yml` runs on `v*` tags. It ve
   ```
 
   `RELEASE_GPG_PRIVATE_KEY` is the ASCII-armored private signing key, `RELEASE_GPG_PASSPHRASE` is its passphrase, and `RELEASE_GPG_KEY_ID` is the expected fingerprint or key ID used to verify that the imported secret key is the intended release key. Publish the corresponding public key fingerprint with the release so users can verify the signature. Keep the private key backup and passphrase out of the repository and CI logs.
-- The runner installs Flatpak, `flatpak-builder`, `org.gnome.Platform//51`, and `org.gnome.Sdk//51` before building the bundle. The `v0.1.0` release assets are named `quick-file-server-0.1.0-<arch>.flatpak`, `quick-file-server-0.1.0-<arch>.flatpak.asc`, and `SHA256SUMS`, where `<arch>` is the release runner architecture such as `x86_64`.
+- The runner installs Flatpak, `flatpak-builder`, `org.gnome.Platform//51`, and `org.gnome.Sdk//51` before building the bundle. The `v0.1.1` release assets are named `quick-file-server-0.1.1-<arch>.flatpak`, `quick-file-server-0.1.1-<arch>.flatpak.asc`, and `SHA256SUMS`, where `<arch>` is the release runner architecture such as `x86_64`.
 
 ### Verify a release locally
 
 ```bash
-gpg --verify quick-file-server-0.1.0-x86_64.flatpak.asc quick-file-server-0.1.0-x86_64.flatpak
+gpg --verify quick-file-server-0.1.1-x86_64.flatpak.asc quick-file-server-0.1.1-x86_64.flatpak
 sha256sum -c SHA256SUMS
-flatpak install --user ./quick-file-server-0.1.0-x86_64.flatpak
+flatpak install --user ./quick-file-server-0.1.1-x86_64.flatpak
 flatpak run io.github.luiz_fll.QuickFileServer
 ```
 

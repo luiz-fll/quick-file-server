@@ -32,6 +32,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.1.1" date="2027-01-01">
+      <description>
+        <p>Fix document-portal folder host path display and mDNS alias publication alongside the host's existing .local name.</p>
+      </description>
+    </release>
     <release version="0.1.0" date="2026-12-26">
       <description>
         <p>Initial release of Quick File Server as a Flatpak bundle.</p>

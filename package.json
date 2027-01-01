@@ -1,6 +1,6 @@
 {
   "name": "quick-file-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Share a folder over local HTTP with a native GNOME desktop app and browser UI.",
   "license": "GPL-3.0-or-later",
