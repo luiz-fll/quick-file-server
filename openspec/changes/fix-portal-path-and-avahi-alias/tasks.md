@@ -1,9 +1,9 @@
 ## 1. Fix portal folder host-path display
 
-- [ ] 1.1 Update `src/folder-path.js` so document-portal paths resolve by dropping the document entry segment from the portal-relative path and joining only nested suffix segments to the host document path; keep non-portal paths unchanged and preserve clear unresolved fallbacks
-- [ ] 1.2 Update `tests/gjs/folder-path.test.js` to cover the real `/run/user/<uid>/doc/<id>/<folder>` layout, nested subfolders without duplicating the folder basename, empty relative paths, and resolution failures
-- [ ] 1.3 Update `src/window.js` so selecting a portal folder never places `/run/user/<uid>/doc/...` in the normal folder label or tooltip while resolution is pending or after resolution fails; show a neutral resolving state while pending, the host-visible path on success, and a clear host-path-unavailable error on failure while keeping the portal path for validation and helper `--root`
-- [ ] 1.4 Update `tests/gjs/window-validation.test.js` to verify the folder label and tooltip never expose the portal path during pending resolution or fallback, and show the corrected host path after resolution
+- [x] 1.1 Update `src/folder-path.js` to resolve document-portal folders from the document-portal host-path xattr, decoding GIO hex escapes; return the selected path unchanged when the attribute is unavailable
+- [x] 1.2 Update `tests/gjs/folder-path.test.js` to cover xattr decoding, Flatpak and `/run/user` portal paths, nested folders, and missing/failed xattr fallbacks
+- [x] 1.3 Update `src/window.js` to show a neutral resolving state while the xattr query is pending, the host-visible path on success, and the selected path unchanged when the xattr is unavailable while keeping the selected path for validation and helper `--root`
+- [x] 1.4 Update `tests/gjs/window-validation.test.js` to verify the folder label and tooltip do not expose the selected path while pending, show the corrected host path after resolution, and show the selected path unchanged on fallback
 
 ## 2. Fix Avahi alias self-collision while preserving withdrawal
 

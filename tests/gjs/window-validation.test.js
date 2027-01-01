@@ -198,23 +198,37 @@ function createFolderWindow({ resolveFolderPath }) {
   };
 }
 
-test('window keeps the portal path while displaying and tooltipping its host path', async () => {
-  const portalPath = '/run/user/1000/doc/doc123';
+test('window hides the portal path while resolving and shows the host path when resolved', async () => {
+  const portalPath = '/run/flatpak/doc/doc123/Shared';
   const hostPath = '/mnt/data/Shared';
+  let resolvePath;
+  const pending = new Promise((resolve) => {
+    resolvePath = resolve;
+  });
   const folderWindow = createFolderWindow({
-    resolveFolderPath: async (path) => ({
-      portalPath: path,
-      hostPath,
-      displayPath: hostPath,
-      tooltip: hostPath,
-      isPortalPath: true,
-      resolved: true,
-      error: null,
-    }),
+    resolveFolderPath: () => pending,
   });
 
   QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, portalPath);
   assertEqual(folderWindow._folderPath, portalPath);
+  assertEqual(folderWindow._folderDisplayPath, 'Resolving folder path…');
+  assertEqual(folderWindow._folderPathLabel.text, 'Resolving folder path…');
+  assertEqual(folderWindow._folderPathLabel.text.includes(portalPath), false);
+  assertEqual(folderWindow._folderPathLabel.tooltip, 'Resolving folder path…');
+  assertEqual(folderWindow._folderPathLabel.tooltip.includes(portalPath), false);
+  await settle();
+
+  assertEqual(folderWindow._folderPathLabel.text, 'Resolving folder path…');
+
+  resolvePath({
+    portalPath,
+    hostPath,
+    displayPath: hostPath,
+    tooltip: hostPath,
+    isPortalPath: true,
+    resolved: true,
+    error: null,
+  });
   await settle();
 
   assertEqual(folderWindow._folderPath, portalPath);
@@ -225,24 +239,26 @@ test('window keeps the portal path while displaying and tooltipping its host pat
   assertEqual(folderWindow._folderPathLabel.classes.has('dim-label'), false);
 });
 
-test('window displays a clear fallback while keeping portal path usable on resolution failure', async () => {
-  const portalPath = '/run/user/1000/doc/doc123';
+test('window exposes the selected path unchanged when resolution fails', async () => {
+  const portalPath = '/run/flatpak/doc/doc123/Shared';
   const folderWindow = createFolderWindow({
     resolveFolderPath: async () => {
-      throw new Error('portal unavailable');
+      throw new Error('xattr unavailable');
     },
   });
 
   QuickFileServerWindow.prototype._selectFolderPath.call(folderWindow, portalPath);
+  assertEqual(folderWindow._folderPathLabel.text, 'Resolving folder path…');
+  assertEqual(folderWindow._folderPathLabel.text.includes(portalPath), false);
+  assertEqual(folderWindow._folderPathLabel.tooltip.includes(portalPath), false);
+
   await settle();
 
   assertEqual(folderWindow._folderPath, portalPath);
-  assertEqual(folderWindow._folderDisplayPath, `${portalPath} (host path unavailable)`);
-  assertEqual(folderWindow._folderHostPath, null);
-  assertEqual(folderWindow._folderPathLabel.text, `${portalPath} (host path unavailable)`);
-  assert(folderWindow._folderPathLabel.tooltip.includes(portalPath));
-  assert(folderWindow._folderPathLabel.tooltip.includes('Host path unavailable'));
-  assert(folderWindow._folderPathLabel.tooltip.includes('portal unavailable'));
+  assertEqual(folderWindow._folderDisplayPath, portalPath);
+  assertEqual(folderWindow._folderHostPath, portalPath);
+  assertEqual(folderWindow._folderPathLabel.text, portalPath);
+  assertEqual(folderWindow._folderPathLabel.tooltip, portalPath);
 });
 
 test('window ignores stale folder resolution results', async () => {

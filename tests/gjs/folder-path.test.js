@@ -1,262 +1,150 @@
-import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
 
 import {
   createFolderPathFallback,
-  DOCUMENTS_PORTAL_BUS_NAME,
-  DOCUMENTS_PORTAL_INTERFACE,
-  DOCUMENTS_PORTAL_OBJECT_PATH,
-  DocumentPortalDbusClient,
-  joinHostPath,
-  normalizeHostPaths,
-  parseDocumentPortalPath,
-  resolvePortalFolderPath,
+  decodeXattrHostPath,
+  HOST_PATH_XATTR_ATTRIBUTE,
+  queryHostPathXattr,
+  resolveFolderHostPath,
 } from '../../src/folder-path.js';
-import { assert, assertDeepEqual, assertEqual, test } from './harness.js';
+import { assertDeepEqual, assertEqual, test } from './harness.js';
 
-function pathBytes(path) {
-  const bytes = new Uint8Array(path.length + 1);
-  for (let index = 0; index < path.length; index += 1) {
-    bytes[index] = path.charCodeAt(index);
-  }
-  return bytes;
-}
+test('uses the document-portal host-path xattr attribute name', () => {
+  assertEqual(HOST_PATH_XATTR_ATTRIBUTE, 'xattr::document-portal.host-path');
+});
 
-function createFakeDbusConnection({ reply = null, error = null } = {}) {
-  const calls = [];
-  const connection = {
-    calls,
-    call_finish(result) {
-      if (result instanceof Error) {
-        throw result;
-      }
-      return result;
-    },
-    call(
-      busName,
-      objectPath,
-      interfaceName,
-      methodName,
-      parameters,
-      replyType,
-      flags,
-      timeoutMs,
-      cancellable,
-      callback,
-    ) {
-      calls.push({
-        busName,
-        objectPath,
-        interfaceName,
-        methodName,
-        parameters,
-        replyType,
-        flags,
-        timeoutMs,
-        cancellable,
-      });
-      callback(connection, error ?? reply);
-    },
-  };
-  return connection;
-}
+test('decodeXattrHostPath decodes plain and hex-escaped xattr values', () => {
+  assertEqual(decodeXattrHostPath('/home/user/Shared'), '/home/user/Shared');
+  assertEqual(decodeXattrHostPath('/home/user/Shared/caf\\xc3\\xa9'), '/home/user/Shared/café');
+  assertEqual(decodeXattrHostPath('/home/user/café/日本'), '/home/user/café/日本');
+  assertEqual(decodeXattrHostPath('/mnt/My\\x20Folder/a\\x2fb'), '/mnt/My Folder/a/b');
+  assertEqual(decodeXattrHostPath('/home/user/C:\\Tools'), '/home/user/C:\\Tools');
+  assertEqual(decodeXattrHostPath('/home/user/\\x5cx41'), '/home/user/\\x41');
+  assertEqual(decodeXattrHostPath('/home/user/Shared\0ignored'), '/home/user/Shared');
 
-async function assertRejects(fn, message = 'Expected function to reject') {
-  let rejected = false;
-  try {
-    await fn();
-  } catch {
-    rejected = true;
-  }
-  if (!rejected) {
-    throw new Error(message);
-  }
-}
-
-test('parses document-portal paths and relative suffixes', () => {
-  assertDeepEqual(parseDocumentPortalPath('/run/user/1000/doc/doc123'), {
-    uid: '1000',
-    documentId: 'doc123',
-    relativePath: '',
-  });
-  assertDeepEqual(parseDocumentPortalPath('/run/user/1000/doc/doc123/'), {
-    uid: '1000',
-    documentId: 'doc123',
-    relativePath: '',
-  });
-  assertDeepEqual(parseDocumentPortalPath('/run/user/1000/doc/doc123/Shared/nested'), {
-    uid: '1000',
-    documentId: 'doc123',
-    relativePath: 'Shared/nested',
-  });
-
-  for (const path of [
-    '/home/user/Shared',
-    '/run/user/1000/doc',
-    '/run/user/1000/doc/',
-    '/run/user/abc/doc/doc123',
-    '/run/user/1000/docs/doc123',
-    'run/user/1000/doc/doc123',
-    '',
-    null,
-    undefined,
-  ]) {
-    assertEqual(parseDocumentPortalPath(path), null, `${String(path)} should not be a portal path`);
+  for (const value of ['', null, undefined, 42, {}]) {
+    assertEqual(decodeXattrHostPath(value), null);
   }
 });
 
-test('joins host paths with portal-relative suffixes', () => {
-  assertEqual(joinHostPath('/mnt/data/Shared', 'nested/dir'), '/mnt/data/Shared/nested/dir');
-  assertEqual(joinHostPath('/mnt/data/Shared/', '/nested'), '/mnt/data/Shared/nested');
-  assertEqual(joinHostPath('/mnt/data/Shared/', ''), '/mnt/data/Shared');
-  assertEqual(joinHostPath('/', 'nested'), '/nested');
-  assertEqual(joinHostPath('', 'nested'), '');
+test('queryHostPathXattr returns null for paths without the host-path attribute', async () => {
+  assertEqual(await queryHostPathXattr(GLib.get_current_dir()), null);
 });
 
-test('DocumentPortalDbusClient requests and decodes host paths through GetHostPaths', async () => {
-  const connection = createFakeDbusConnection({
-    reply: new GLib.Variant('(a{say})', [
-      {
-        doc123: pathBytes('/mnt/data/Shared'),
-        empty: pathBytes(''),
-      },
-    ]),
-  });
-  const client = new DocumentPortalDbusClient({ connection });
-
-  const hostPaths = await client.getHostPaths(['doc123', 'missing']);
-  assertDeepEqual(hostPaths, { doc123: '/mnt/data/Shared' });
-  assertEqual(connection.calls.length, 1);
-
-  const call = connection.calls[0];
-  assertEqual(call.busName, DOCUMENTS_PORTAL_BUS_NAME);
-  assertEqual(call.objectPath, DOCUMENTS_PORTAL_OBJECT_PATH);
-  assertEqual(call.interfaceName, DOCUMENTS_PORTAL_INTERFACE);
-  assertEqual(call.methodName, 'GetHostPaths');
-  assertEqual(call.parameters.get_type_string(), '(as)');
-  assertDeepEqual(call.parameters.deepUnpack(), [['doc123', 'missing']]);
-  assertEqual(call.replyType.dup_string(), '(a{say})');
-  assertEqual(call.flags, Gio.DBusCallFlags.NONE);
-  assertEqual(call.timeoutMs, -1);
-
-  assertDeepEqual(await client.getHostPaths([]), {});
-  assertEqual(connection.calls.length, 1);
-});
-
-test('DocumentPortalDbusClient propagates D-Bus failures', async () => {
-  const connection = createFakeDbusConnection({ error: new Error('AccessDenied') });
-  const client = new DocumentPortalDbusClient({ connection });
-  await assertRejects(() => client.getHostPaths(['doc123']));
-});
-
-test('normalizeHostPaths accepts strings, byte arrays, and maps', () => {
-  assertDeepEqual(
-    normalizeHostPaths(
-      new Map([
-        ['doc123', pathBytes('/home/user/Shared')],
-        ['empty', pathBytes('')],
-        ['named', '/mnt/from-string\0ignored'],
-      ]),
-    ),
-    {
-      doc123: '/home/user/Shared',
-      named: '/mnt/from-string',
-    },
-  );
-});
-
-test('resolvePortalFolderPath resolves document ids and joins relative suffixes', async () => {
-  const requests = [];
-  const portalPath = '/run/user/1000/doc/doc123/nested/dir';
-  const result = await resolvePortalFolderPath(portalPath, {
-    getHostPaths: async (documentIds, options) => {
-      requests.push({ documentIds, options });
-      return { doc123: pathBytes('/mnt/data/Shared') };
+test('resolveFolderHostPath uses the xattr host path directly for Flatpak portal folders', async () => {
+  const portalPath = '/run/flatpak/doc/LoQeDojwJ3xe4p6rC1ptlA/screenshots';
+  const hostPath = '/home/luiz/Downloads/screenshots';
+  const result = await resolveFolderHostPath(portalPath, {
+    queryHostPath: async (path) => {
+      assertEqual(path, portalPath);
+      return hostPath;
     },
   });
 
-  assertDeepEqual(
-    requests.map((request) => request.documentIds),
-    [['doc123']],
-  );
   assertDeepEqual(result, {
     portalPath,
-    hostPath: '/mnt/data/Shared/nested/dir',
-    displayPath: '/mnt/data/Shared/nested/dir',
-    tooltip: '/mnt/data/Shared/nested/dir',
+    hostPath,
+    displayPath: hostPath,
+    tooltip: hostPath,
     isPortalPath: true,
     resolved: true,
     error: null,
   });
 });
 
-test('resolvePortalFolderPath leaves non-portal paths unchanged', async () => {
-  let called = false;
-  const path = '/home/user/Shared';
-  const result = await resolvePortalFolderPath(path, {
-    getHostPaths: async () => {
-      called = true;
-      return {};
-    },
+test('resolveFolderHostPath returns the full nested xattr host path without reconstruction', async () => {
+  const portalPath = '/run/flatpak/doc/LoQeDojwJ3xe4p6rC1ptlA/screenshots/Reports/2026';
+  const hostPath = '/home/luiz/Downloads/screenshots/Reports/2026';
+  const result = await resolveFolderHostPath(portalPath, {
+    queryHostPath: async () => hostPath,
   });
 
-  assertEqual(called, false);
-  assertDeepEqual(result, {
-    portalPath: path,
-    hostPath: path,
-    displayPath: path,
-    tooltip: path,
-    isPortalPath: false,
-    resolved: true,
-    error: null,
-  });
-});
-
-test('resolvePortalFolderPath falls back when the portal has no host path', async () => {
-  const portalPath = '/run/user/1000/doc/missing/Shared';
-  const result = await resolvePortalFolderPath(portalPath, {
-    getHostPaths: async () => ({}),
-  });
-
-  assertEqual(result.portalPath, portalPath);
-  assertEqual(result.hostPath, null);
+  assertEqual(result.hostPath, hostPath);
+  assertEqual(result.displayPath, hostPath);
+  assertEqual(result.tooltip, hostPath);
   assertEqual(result.isPortalPath, true);
-  assertEqual(result.resolved, false);
-  assertEqual(result.displayPath, `${portalPath} (host path unavailable)`);
-  assert(result.tooltip.includes(portalPath));
-  assert(result.tooltip.includes('Host path unavailable'));
-  assert(result.error.includes('did not return a host path'));
 });
 
-test('resolvePortalFolderPath falls back when the portal call fails', async () => {
+test('resolveFolderHostPath decodes hex-escaped host paths from the xattr', async () => {
   const portalPath = '/run/user/1000/doc/doc123/Shared';
-  const result = await resolvePortalFolderPath(portalPath, {
-    getHostPaths: async () => {
-      throw new Error('Service org.freedesktop.portal.Documents is unavailable');
-    },
+  const result = await resolveFolderHostPath(portalPath, {
+    queryHostPath: async () => '/home/user/Shared/caf\\xc3\\xa9',
   });
 
-  assertEqual(result.portalPath, portalPath);
-  assertEqual(result.hostPath, null);
-  assertEqual(result.resolved, false);
-  assertEqual(result.displayPath, `${portalPath} (host path unavailable)`);
-  assert(result.tooltip.includes('Service org.freedesktop.portal.Documents is unavailable'));
-  assert(result.error.includes('unavailable'));
+  assertEqual(result.hostPath, '/home/user/Shared/café');
+  assertEqual(result.displayPath, '/home/user/Shared/café');
 });
 
-test('createFolderPathFallback keeps non-portal and unresolved portal displays clear', () => {
-  assertDeepEqual(createFolderPathFallback('/home/user/Shared'), {
-    portalPath: '/home/user/Shared',
-    hostPath: '/home/user/Shared',
-    displayPath: '/home/user/Shared',
-    tooltip: '/home/user/Shared',
+test('resolveFolderHostPath returns the selected path unchanged when the xattr is missing', async () => {
+  const portalPath = '/run/user/1000/doc/doc123/Shared';
+  const result = await resolveFolderHostPath(portalPath, {
+    queryHostPath: async () => null,
+  });
+
+  assertDeepEqual(result, {
+    portalPath,
+    hostPath: portalPath,
+    displayPath: portalPath,
+    tooltip: portalPath,
     isPortalPath: false,
     resolved: true,
     error: null,
   });
 
-  const fallback = createFolderPathFallback('/run/user/1000/doc/doc123');
-  assertEqual(fallback.displayPath, '/run/user/1000/doc/doc123 (host path unavailable)');
-  assert(fallback.tooltip.includes('/run/user/1000/doc/doc123'));
-  assert(fallback.tooltip.includes('Host path unavailable'));
+  const normalPath = '/home/user/Shared';
+  const normalResult = await resolveFolderHostPath(normalPath, {
+    queryHostPath: async () => null,
+  });
+  assertEqual(normalResult.displayPath, normalPath);
+  assertEqual(normalResult.hostPath, normalPath);
+});
+
+test('resolveFolderHostPath returns the selected path unchanged when the xattr query fails', async () => {
+  const portalPath = '/run/flatpak/doc/doc123/Shared';
+  const result = await resolveFolderHostPath(portalPath, {
+    queryHostPath: async () => {
+      throw new Error('Operation not supported');
+    },
+  });
+
+  assertEqual(result.portalPath, portalPath);
+  assertEqual(result.hostPath, portalPath);
+  assertEqual(result.displayPath, portalPath);
+  assertEqual(result.tooltip, portalPath);
+  assertEqual(result.isPortalPath, false);
+});
+
+test('resolveFolderHostPath handles empty and missing resolver inputs', async () => {
+  assertDeepEqual(await resolveFolderHostPath(''), {
+    portalPath: '',
+    hostPath: '',
+    displayPath: '',
+    tooltip: '',
+    isPortalPath: false,
+    resolved: true,
+    error: null,
+  });
+
+  const path = '/home/user/Shared';
+  const result = await resolveFolderHostPath(path, { queryHostPath: null });
+  assertEqual(result.displayPath, path);
+});
+
+test('createFolderPathFallback exposes the selected path unchanged', () => {
+  for (const path of [
+    '/home/user/Shared',
+    '/run/user/1000/doc/doc123/Shared',
+    '/run/flatpak/doc/LoQeDojwJ3xe4p6rC1ptlA/screenshots',
+  ]) {
+    assertDeepEqual(createFolderPathFallback(path), {
+      portalPath: path,
+      hostPath: path,
+      displayPath: path,
+      tooltip: path,
+      isPortalPath: false,
+      resolved: true,
+      error: null,
+    });
+  }
+  assertEqual(createFolderPathFallback(null).displayPath, '');
 });
