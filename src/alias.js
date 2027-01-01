@@ -12,7 +12,9 @@ export const AVAHI_IF_UNSPEC = -1;
 export const AVAHI_PROTO_UNSPEC = -1;
 export const AVAHI_PROTO_INET = 0;
 export const AVAHI_PROTO_INET6 = 1;
-export const AVAHI_PUBLISH_FLAGS = 0;
+// AVAHI_PUBLISH_NO_REVERSE: publish the address without a reverse PTR record so
+// an existing host .local reverse record does not cause a name collision.
+export const AVAHI_PUBLISH_NO_REVERSE = 16;
 
 export const AVAHI_ENTRY_GROUP_STATE = Object.freeze({
   UNCOMMITTED: 0,
@@ -295,7 +297,7 @@ export class AvahiDbusClient {
     {
       interfaceIndex = AVAHI_IF_UNSPEC,
       protocol = AVAHI_PROTO_UNSPEC,
-      flags = AVAHI_PUBLISH_FLAGS,
+      flags = AVAHI_PUBLISH_NO_REVERSE,
       hostname,
       address,
     },
@@ -551,7 +553,7 @@ export class AliasManager {
         {
           interfaceIndex,
           protocol,
-          flags: AVAHI_PUBLISH_FLAGS,
+          flags: AVAHI_PUBLISH_NO_REVERSE,
           hostname: target.hostname,
           address: target.address,
         },

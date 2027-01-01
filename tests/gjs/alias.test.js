@@ -7,6 +7,7 @@ import {
   AVAHI_IF_UNSPEC,
   AVAHI_PROTO_INET,
   AVAHI_PROTO_INET6,
+  AVAHI_PUBLISH_NO_REVERSE,
   AvahiDbusClient,
   classifyAvahiError,
   classifyAvahiFailure,
@@ -280,6 +281,10 @@ test('maps address families to Avahi protocols', () => {
   assertEqual(protocolForAddress(''), null);
 });
 
+test('uses the Avahi no-reverse publish flag to coexist with the host .local record', () => {
+  assertEqual(AVAHI_PUBLISH_NO_REVERSE, 16);
+});
+
 test('classifies and formats Avahi failures', () => {
   assertEqual(
     classifyAvahiFailure('Failed to add address: Local name collision'),
@@ -370,7 +375,7 @@ test('AvahiDbusClient speaks to the Avahi system D-Bus API', async () => {
   assertDeepEqual(addCall.parameters.deepUnpack(), [
     4,
     AVAHI_PROTO_INET6,
-    0,
+    AVAHI_PUBLISH_NO_REVERSE,
     'quickfiles.local',
     '2001:db8::1',
   ]);
@@ -449,7 +454,7 @@ test('AliasManager advertises only when running, enabled, valid, and addressed',
   assertDeepEqual(addCall.params, {
     interfaceIndex: 4,
     protocol: AVAHI_PROTO_INET,
-    flags: 0,
+    flags: AVAHI_PUBLISH_NO_REVERSE,
     hostname: 'quickfiles.local',
     address: '192.168.1.20',
   });
@@ -507,29 +512,39 @@ test('AliasManager withdraws on stop, disable, change, interface change, and qui
   assert(client.callsFor('reset').some((call) => call.path === firstPath));
   assert(client.callsFor('free').some((call) => call.path === firstPath));
 
-  manager.update({ ...input, enabled: false });
-  await settle();
-  assertEqual(client.callsFor('entryGroupNew').length, 1);
-
   manager.update(input);
   await settle();
   const secondPath = client.groupPaths[1];
   client.emitState(secondPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
-  manager.update({ ...input, alias: 'files' });
+  assertEqual(manager.snapshot.active, true);
+  manager.update({ ...input, enabled: false });
+  assertEqual(manager.snapshot.active, false);
+  assertEqual(manager.snapshot.status, 'idle');
   await settle();
-  const thirdPath = client.groupPaths[2];
   assert(client.callsFor('reset').some((call) => call.path === secondPath));
   assert(client.callsFor('free').some((call) => call.path === secondPath));
+  assertEqual(client.callsFor('entryGroupNew').length, 2);
+
+  manager.update(input);
+  await settle();
+  const thirdPath = client.groupPaths[2];
+  client.emitState(thirdPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
+  manager.update({ ...input, alias: 'files' });
+  await settle();
+  const fourthPath = client.groupPaths[3];
+  assert(client.callsFor('reset').some((call) => call.path === thirdPath));
+  assert(client.callsFor('free').some((call) => call.path === thirdPath));
   const filesAdd = client.callsFor('addAddress').at(-1);
   assertEqual(filesAdd.params.hostname, 'files.local');
-  client.emitState(thirdPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
+  assertEqual(filesAdd.params.flags, AVAHI_PUBLISH_NO_REVERSE);
+  client.emitState(fourthPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
   assertEqual(manager.snapshot.hostname, 'files.local');
 
   manager.update({ ...input, alias: 'files', address: '10.0.0.8' });
   await settle();
-  const fourthPath = client.groupPaths[3];
-  assert(client.callsFor('reset').some((call) => call.path === thirdPath));
-  client.emitState(fourthPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
+  const fifthPath = client.groupPaths[4];
+  assert(client.callsFor('reset').some((call) => call.path === fourthPath));
+  client.emitState(fifthPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
   assertEqual(manager.snapshot.address, '10.0.0.8');
 
   manager.update({
@@ -539,17 +554,21 @@ test('AliasManager withdraws on stop, disable, change, interface change, and qui
     interfaceName: 'enp1s0',
   });
   await settle();
-  const fifthPath = client.groupPaths[4];
-  assert(client.callsFor('reset').some((call) => call.path === fourthPath));
+  const sixthPath = client.groupPaths[5];
+  assert(client.callsFor('reset').some((call) => call.path === fifthPath));
   assertEqual(client.callsFor('getNetworkInterfaceIndexByName').at(-1).name, 'enp1s0');
-  client.emitState(fifthPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
+  client.emitState(sixthPath, AVAHI_ENTRY_GROUP_STATE.ESTABLISHED);
 
   manager.destroy();
   assertEqual(manager.snapshot.active, false);
   assertEqual(manager.snapshot.status, 'idle');
   await settle();
-  assert(client.callsFor('reset').some((call) => call.path === fifthPath));
-  assert(client.callsFor('free').some((call) => call.path === fifthPath));
+  assert(client.callsFor('reset').some((call) => call.path === sixthPath));
+  assert(client.callsFor('free').some((call) => call.path === sixthPath));
+
+  for (const call of client.callsFor('addAddress')) {
+    assertEqual(call.params.flags, AVAHI_PUBLISH_NO_REVERSE);
+  }
 
   const groupCount = client.callsFor('entryGroupNew').length;
   manager.update(input);
@@ -576,7 +595,7 @@ test('AliasManager falls back to the unspecified interface and supports IPv6', a
   assertDeepEqual(addCall.params, {
     interfaceIndex: AVAHI_IF_UNSPEC,
     protocol: AVAHI_PROTO_INET6,
-    flags: 0,
+    flags: AVAHI_PUBLISH_NO_REVERSE,
     hostname: 'quickfiles.local',
     address: '2001:db8::1',
   });

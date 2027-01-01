@@ -7,9 +7,9 @@
 
 ## 2. Fix Avahi alias self-collision while preserving withdrawal
 
-- [ ] 2.1 Publish alias addresses in `src/alias.js` with the Avahi `AVAHI_PUBLISH_NO_REVERSE` flag (`16`) instead of `0`, matching the previous `avahi-publish-address -R` behavior and avoiding collision with the host's existing `.local` reverse record
-- [ ] 2.2 Add a named no-reverse flag constant and update `tests/gjs/alias.test.js` to assert the D-Bus `AddAddress` call uses it; keep and strengthen tests covering successful publication, collision reporting, and withdrawal via `Reset`/`Free` on stop, disable, alias change, and destroy/quit
-- [ ] 2.3 Verify against the real host Avahi service that an alias such as `quickfiles.local` publishes and resolves alongside the existing `fedora.local` name, and is withdrawn after stopping the alias/server
+- [x] 2.1 Publish alias addresses in `src/alias.js` with the Avahi `AVAHI_PUBLISH_NO_REVERSE` flag (`16`) instead of `0`, matching the previous `avahi-publish-address -R` behavior and avoiding collision with the host's existing `.local` reverse record
+- [x] 2.2 Add a named no-reverse flag constant and update `tests/gjs/alias.test.js` to assert the D-Bus `AddAddress` call uses it; keep and strengthen tests covering successful publication, collision reporting, and withdrawal via `Reset`/`Free` on stop, disable, alias change, and destroy/quit
+- [x] 2.3 Verify against the real host Avahi service that an alias such as `quickfiles.local` publishes and resolves alongside the existing `fedora.local` name, and is withdrawn after stopping the alias/server
 
 ## 3. Prepare the minimal v0.1.1 patch release
 
