@@ -30,7 +30,7 @@ The release workflow SHALL build, test, and package the Flatpak for the pushed `
 
 ### Requirement: Portal folder access supports folders outside the home directory
 
-When the user selects a folder through the Flatpak file chooser portal, the application and helper SHALL operate on the portal-provided path and SHALL display the folder's host-visible path. The displayed path MUST NOT be the document-portal path or duplicate the selected folder's basename. Folders on secondary drives such as `/mnt` SHALL work without broad filesystem permissions.
+When the user selects a folder through the Flatpak file chooser portal, the application and helper SHALL operate on the portal-provided path and SHALL display the folder's host-visible path from the document-portal host-path extended attribute. The displayed path MUST NOT be the document-portal path or duplicate the selected folder's basename when the attribute is available. Folders on secondary drives such as `/mnt` SHALL work without broad filesystem permissions.
 
 #### Scenario: Secondary-drive folder selected in Flatpak
 - **GIVEN** an installed Flatpak and a folder `/mnt/data/Shared` on a secondary drive exposed through a document-portal path ending in `/Shared`
@@ -38,6 +38,6 @@ When the user selects a folder through the Flatpak file chooser portal, the appl
 - **THEN** the application displays `/mnt/data/Shared` rather than the portal path or `/mnt/data/Shared/Shared`, clients can browse and download its files, and an uploaded file appears in `/mnt/data/Shared` on the host with no leftover temporary files
 
 #### Scenario: Portal path cannot be resolved to a host path
-- **GIVEN** the document portal does not return a host path for a selected folder
+- **GIVEN** the document portal does not expose the host-path extended attribute for a selected folder
 - **WHEN** the user selects it
-- **THEN** the application shows a clear host-path-unavailable error instead of the portal path as the normal folder label and continues using only the portal-provided path for file operations
+- **THEN** the application displays the selected path unchanged and continues using only the portal-provided path for file operations

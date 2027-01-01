@@ -4,7 +4,7 @@ import GLib from 'gi://GLib';
 import Gtk from 'gi://Gtk?version=4.0';
 
 import { AliasManager, validateAlias } from './alias.js';
-import { createFolderPathFallback, resolvePortalFolderPath } from './folder-path.js';
+import { createFolderPathFallback, resolveFolderHostPath } from './folder-path.js';
 import { HelperClient } from './helper-client.js';
 import {
   buildAccessUrls,
@@ -75,6 +75,8 @@ function isDialogDismissedError(error) {
   );
 }
 
+const RESOLVING_FOLDER_PATH_TEXT = 'Resolving folder path…';
+
 function makeSectionHeading(text) {
   const label = new Gtk.Label({ label: text, xalign: 0 });
   label.add_css_class('heading');
@@ -90,7 +92,7 @@ export class QuickFileServerWindow {
     networkWatcher = null,
     aliasManager = null,
     qrDisplay = null,
-    resolveFolderPath = resolvePortalFolderPath,
+    resolveFolderPath = resolveFolderHostPath,
   } = {}) {
     this._state = 'idle';
     this._folderPath = null;
@@ -446,9 +448,9 @@ export class QuickFileServerWindow {
 
   _selectFolderPath(path) {
     this._folderPath = path;
-    this._folderDisplayPath = path;
     this._folderHostPath = null;
-    this._folderTooltipText = path;
+    this._folderDisplayPath = RESOLVING_FOLDER_PATH_TEXT;
+    this._folderTooltipText = RESOLVING_FOLDER_PATH_TEXT;
     this._folderPathRequest = (this._folderPathRequest ?? 0) + 1;
     const request = this._folderPathRequest;
     this._renderFolderPathLabel();
@@ -509,9 +511,8 @@ export class QuickFileServerWindow {
     } else {
       this._folderPathLabel.add_css_class('dim-label');
     }
-    this._folderPathLabel.set_tooltip_text(
-      this._folderTooltipText ?? (text.length > 0 ? text : null),
-    );
+    const fallbackTooltip = text.length > 0 ? text : null;
+    this._folderPathLabel.set_tooltip_text(this._folderTooltipText ?? fallbackTooltip);
   }
 
   _onActionClicked() {

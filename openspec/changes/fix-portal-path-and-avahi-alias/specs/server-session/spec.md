@@ -2,7 +2,7 @@
 
 ### Requirement: Choose the shared folder
 
-The application SHALL let the host user select an existing local directory through a native folder chooser, and that directory SHALL become the root of the HTTP file server. The server MUST NOT serve any location outside the selected directory. For sandbox document-portal paths, the application SHALL use the portal path for file operations and display the folder's host-visible path in the window, never showing the portal path as the normal folder label.
+Selecting a local directory through the native folder chooser SHALL make it the HTTP file server root, and the server MUST NOT serve locations outside it. For sandbox document-portal paths, the application SHALL use the portal path for operations and display the host path from the document-portal host-path extended attribute, showing a neutral resolving state while pending and the selected path unchanged when the attribute is unavailable.
 
 #### Scenario: Selected folder becomes the server root
 - **GIVEN** the application is open and the user has selected `/home/user/Shared`
@@ -24,12 +24,17 @@ The application SHALL let the host user select an existing local directory throu
 - **WHEN** the user selects the folder
 - **THEN** the folder label shows a neutral resolving state rather than the `/run/user/<uid>/doc/...` path, and updates to the host-visible path when resolution completes
 
+#### Scenario: Flatpak-native portal layout displays its host path
+- **GIVEN** the application runs in a Flatpak that exposes `/home/user/Downloads/screenshots` through `/run/flatpak/doc/doc123/screenshots`
+- **WHEN** the user selects that folder
+- **THEN** the window displays `/home/user/Downloads/screenshots` rather than the portal path or `/home/user/Downloads/screenshots/screenshots`
+
 #### Scenario: Nested portal suffix maps to the host subfolder
 - **GIVEN** the host folder `/home/user/Shared` is exposed through `/run/user/1000/doc/doc123/Shared` and the application receives `/run/user/1000/doc/doc123/Shared/Reports`
 - **WHEN** the application resolves the selected path
 - **THEN** the displayed host path is `/home/user/Shared/Reports` without a repeated folder name
 
-#### Scenario: Portal path cannot be resolved to a host path
-- **GIVEN** the document portal does not return a host path for a selected folder
+#### Scenario: Portal host-path attribute is unavailable
+- **GIVEN** the document portal does not expose the host-path extended attribute for a selected folder
 - **WHEN** the user selects it
-- **THEN** the window shows a clear host-path-unavailable error rather than the portal path as the normal folder label, and the helper continues using only the portal-provided path
+- **THEN** the window displays the selected path unchanged and the helper continues using only the portal-provided path

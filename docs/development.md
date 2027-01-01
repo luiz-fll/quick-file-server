@@ -331,8 +331,8 @@ Never share `/mnt`, `/mnt/Dados`, a home directory, or an existing personal dire
 
 #### Host path display, portal browsing, download, and uploads
 
-1. Choose the exact `$TEST_ROOT` folder with **Choose Folder…**. The folder label and tooltip should display the host-visible path (`$TEST_ROOT`), not the `/run/user/<uid>/doc/...` portal path. Repeat with a secondary-drive test folder to verify `/mnt/...` host-path resolution.
-2. If host-path resolution is unavailable, the selection must still work, show a clear fallback path or message, and start the server using only the portal path.
+1. Choose the exact `$TEST_ROOT` folder with **Choose Folder…**. The folder label and tooltip should display the host-visible path (`$TEST_ROOT`), not the `/run/user/<uid>/doc/...` or `/run/flatpak/doc/...` portal path. Repeat with a secondary-drive test folder to verify `/mnt/...` host-path resolution.
+2. If the document-portal host-path xattr is unavailable, the selection must still work, display the selected path unchanged, and start the server using only the portal path.
 3. Start the server and open the displayed URL from another device or the host browser. Browse into `subdir` and back, download `marker.txt` and `nested.txt`, and confirm the downloaded bytes match the files on the host.
 4. Upload `report.pdf` through the browser and confirm it appears at `$TEST_ROOT/report.pdf` with the expected contents. Upload another file named `report.pdf`; confirm the original is unchanged and the new file is saved as `report (1).pdf`. Also test a name that conflicts with the existing `subdir` directory (for example an upload named `subdir`) and confirm it is auto-renamed rather than overwriting the directory.
 5. After successful uploads and after cancelling or interrupting a larger upload, check for leftover temporary files with `find "$TEST_ROOT" -maxdepth 3 -name '.qfs-upload-*.tmp' -print`. It should print nothing.
