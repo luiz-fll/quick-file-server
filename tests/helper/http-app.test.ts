@@ -158,13 +158,30 @@ describe('directory listing data and SPA shell', () => {
 });
 
 describe('file downloads and static assets', () => {
-  test('streams exact file bytes with an attachment Content-Disposition header', async () => {
+  test('streams exact file bytes with inline disposition for images by default', async () => {
     const workspace = makeTestWorkspace();
     const bytes = new Uint8Array([0, 1, 2, 3, 254, 255, 10, 13]);
     writeFileSync(path.join(workspace.rootDir, 'photo.jpg'), bytes);
 
     const { baseUrl } = startTestServer(workspace);
     const response = await fetch(`${baseUrl}/photo.jpg`);
+
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    const disposition = response.headers.get('content-disposition') ?? '';
+    expect(disposition).toContain('inline');
+    expect(disposition).toContain('filename="photo.jpg"');
+    expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+    expect(response.headers.get('content-type')).toBe('image/jpeg');
+  });
+
+  test('forces attachment with ?download=1 for images', async () => {
+    const workspace = makeTestWorkspace();
+    const bytes = new Uint8Array([0, 1, 2, 3, 254, 255, 10, 13]);
+    writeFileSync(path.join(workspace.rootDir, 'photo.jpg'), bytes);
+
+    const { baseUrl } = startTestServer(workspace);
+    const response = await fetch(`${baseUrl}/photo.jpg?download=1`);
 
     expect(response.status).toBe(200);
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
@@ -184,16 +201,34 @@ describe('file downloads and static assets', () => {
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('');
     expect(response.headers.get('content-length')).toBe('11');
+    expect(response.headers.get('content-disposition')).toContain('inline');
     expect(response.headers.get('content-disposition')).toContain('filename="photo.jpg"');
   });
 
-  test('downloads file names with spaces and non-ASCII characters', async () => {
+  test('serves PDF inline with correct filename encoding', async () => {
     const workspace = makeTestWorkspace();
     const name = 'relatório final 2026.pdf';
     writeFileSync(path.join(workspace.rootDir, name), 'pdf-bytes');
 
     const { baseUrl } = startTestServer(workspace);
     const response = await fetch(`${baseUrl}/${encodeURIComponent(name)}`);
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe('pdf-bytes');
+    const disposition = response.headers.get('content-disposition') ?? '';
+    expect(disposition).toContain('inline');
+    expect(disposition).toContain("filename*=UTF-8''relat%C3%B3rio%20final%202026.pdf");
+    expect(disposition).toContain('filename="relat_rio final 2026.pdf"');
+    expect(response.headers.get('content-type')).toBe('application/pdf');
+  });
+
+  test('forces attachment with ?download=1 for PDF', async () => {
+    const workspace = makeTestWorkspace();
+    const name = 'relatório final 2026.pdf';
+    writeFileSync(path.join(workspace.rootDir, name), 'pdf-bytes');
+
+    const { baseUrl } = startTestServer(workspace);
+    const response = await fetch(`${baseUrl}/${encodeURIComponent(name)}?download=1`);
 
     expect(response.status).toBe(200);
     expect(await response.text()).toBe('pdf-bytes');

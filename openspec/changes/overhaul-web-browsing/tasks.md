@@ -7,9 +7,9 @@
 
 ## 2. Inline open versus forced download and content typing
 
-- [ ] 2.1 Add `helper/src/content-types.ts` with an extension/MIME map, a `classifyContent(name)` result containing `contentType` and `inlineSafe`, and an explicit active-content set (`html`, `htm`, `xhtml`, `svg`, `svgz`, JavaScript types/extensions, XML/XSLT as needed).
-- [ ] 2.2 Generalize `contentDisposition` to support `inline` and `attachment`, and update `serveFile` to accept a disposition mode while preserving RFC 5987 UTF-8 filenames.
-- [ ] 2.3 Parse the `download=1` query parameter and route file responses: explicit download or non-inline-safe/active types use attachment; safe image/audio/video/PDF/text types use inline with correct `Content-Type`, `X-Content-Type-Options: nosniff`, and a restrictive CSP for inline text that does not break built-in media/PDF viewers.
+- [x] 2.1 Add `helper/src/content-types.ts` with an extension/MIME map, a `classifyContent(name)` result containing `contentType` and `inlineSafe`, and an explicit active-content set (`html`, `htm`, `xhtml`, `svg`, `svgz`, JavaScript types/extensions, XML/XSLT as needed).
+- [x] 2.2 Generalize `contentDisposition` to support `inline` and `attachment`, and update `serveFile` to accept a disposition mode while preserving RFC 5987 UTF-8 filenames.
+- [x] 2.3 Parse the `download=1` query parameter and route file responses: explicit download or non-inline-safe/active types use attachment; safe image/audio/video/PDF/text types use inline with correct `Content-Type`, `X-Content-Type-Options: nosniff`, and a restrictive CSP for inline text that does not break built-in media/PDF viewers.
 - [ ] 2.4 Add HTTP tests for inline headers on image/PDF/text, attachment on `?download=1`, attachment for HTML/SVG/JS/unknown types, special-character filenames, and unchanged `404` behavior.
 
 ## 3. Streamed folder and selection ZIP archives
