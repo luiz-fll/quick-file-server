@@ -15,6 +15,10 @@ export interface UploadResult {
   saved: string[];
 }
 
+export interface ConfigResponse {
+  hostPath: string | null;
+}
+
 export class RequestError extends Error {
   readonly status: number;
   readonly detail: string;
@@ -54,6 +58,17 @@ function isDirectoryListing(value: unknown): value is DirectoryListing {
   );
 }
 
+function isConfigResponse(value: unknown): value is ConfigResponse {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const config = value as Record<string, unknown>;
+  return (
+    (config.hostPath === null || typeof config.hostPath === 'string') &&
+    Object.keys(config).length === 1
+  );
+}
+
 async function responseDetail(response: Response): Promise<string> {
   try {
     return (await response.text()).trim();
@@ -62,25 +77,44 @@ async function responseDetail(response: Response): Promise<string> {
   }
 }
 
-export async function fetchDirectory(path: string): Promise<DirectoryListing> {
-  const response = await fetch(path, {
-    headers: { Accept: 'application/json' },
-    cache: 'no-store',
-  });
+async function fetchJson<T>(
+  url: string,
+  options: RequestInit,
+  validator: (value: unknown) => value is T,
+  errorCode: string,
+): Promise<T> {
+  const response = await fetch(url, options);
   if (!response.ok) {
     throw new RequestError(response.status, await responseDetail(response));
   }
-
   let payload: unknown;
   try {
     payload = await response.json();
   } catch {
     throw new RequestError(response.status, 'invalid-json');
   }
-  if (!isDirectoryListing(payload)) {
-    throw new RequestError(response.status, 'unexpected-listing-shape');
+  if (!validator(payload)) {
+    throw new RequestError(response.status, errorCode);
   }
   return payload;
+}
+
+export async function fetchDirectory(path: string): Promise<DirectoryListing> {
+  return fetchJson(
+    path,
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+    isDirectoryListing,
+    'unexpected-listing-shape',
+  );
+}
+
+export async function fetchConfig(): Promise<ConfigResponse> {
+  return fetchJson(
+    '/_api/config',
+    { headers: { Accept: 'application/json' }, cache: 'no-store' },
+    isConfigResponse,
+    'unexpected-config-shape',
+  );
 }
 
 export async function uploadFiles(
@@ -117,6 +151,27 @@ export async function uploadFiles(
   return {
     saved: savedValue.filter((name): name is string => typeof name === 'string'),
   };
+}
+
+export function downloadUrl(path: string): string {
+  const url = new URL(path, window.location.origin);
+  url.searchParams.set('download', '1');
+  return url.toString();
+}
+
+export function zipArchiveUrl(dir: string, entries: readonly string[] = []): string {
+  const url = new URL('/_api/zip', window.location.origin);
+  url.searchParams.set('dir', dir);
+  for (const entry of entries) {
+    url.searchParams.append('entry', entry);
+  }
+  return url.toString();
+}
+
+export function openDirectoryEvents(path: string): EventSource {
+  const url = new URL('/_api/events', window.location.origin);
+  url.searchParams.set('dir', path);
+  return new EventSource(url.toString());
 }
 
 export function describeLoadError(error: unknown): string {
