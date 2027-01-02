@@ -21,9 +21,9 @@
 
 ## 4. Live directory events over SSE
 
-- [ ] 4.1 Add `helper/src/events.ts` with a reference-counted watcher registry keyed by canonical directory: one non-recursive `fs.watch` per directory, ~200 ms debounce, error/`unavailable` emission, subscriber fan-out, and close at zero subscribers.
-- [ ] 4.2 Add `GET /_api/events?dir=<share-path>` as an SSE response that resolves the directory through `RootAccess`, sends an initial ready event and ~25 s heartbeat, forwards change notifications, and unsubscribes/closes the watcher on request abort or stream cancel.
-- [ ] 4.3 Add tests that create/remove/rename files in a temp watched directory and assert registry notifications and cleanup, plus an SSE integration test that receives a change event and closes cleanly within a timeout.
+- [x] 4.1 Add `helper/src/events.ts` with a reference-counted watcher registry keyed by canonical directory: one non-recursive `fs.watch` per directory, ~200 ms debounce, error/`unavailable` emission, subscriber fan-out, and close at zero subscribers.
+- [x] 4.2 Add `GET /_api/events?dir=<share-path>` as an SSE response that resolves the directory through `RootAccess`, sends an initial ready event and ~25 s heartbeat, forwards change notifications, and unsubscribes/closes the watcher on request abort or stream cancel.
+- [x] 4.3 Add tests that create/remove/rename files in a temp watched directory and assert registry notifications and cleanup, plus an SSE integration test that receives a change event and closes cleanly within a timeout.
 
 ## 5. Desktop host-path plumbing
 

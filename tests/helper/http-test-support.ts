@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import type { DirectoryWatcherRegistry } from '../../helper/src/events.ts';
 import { createHttpApp } from '../../helper/src/http-app.ts';
 import type { RuntimeConfig } from '../../helper/src/runtime-config.ts';
 
@@ -75,6 +76,8 @@ export async function fetchDirectoryListing(
 
 export interface StartTestServerOptions {
   runtimeConfig?: RuntimeConfig;
+  eventRegistry?: DirectoryWatcherRegistry;
+  eventHeartbeatMs?: number;
   rootDir?: string;
   webDir?: string;
 }
@@ -87,6 +90,8 @@ export function startTestServer(
     rootDir: options.rootDir ?? workspace.rootDir,
     webDir: options.webDir ?? workspace.webDir,
     runtimeConfig: options.runtimeConfig,
+    eventRegistry: options.eventRegistry,
+    eventHeartbeatMs: options.eventHeartbeatMs,
   });
   const server = Bun.serve({
     hostname: '127.0.0.1',

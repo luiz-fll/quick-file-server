@@ -3,9 +3,16 @@ import path from 'node:path';
 import { createZipStream, resolveArchiveRequest } from './archive.ts';
 import { classifyContent } from './content-types.ts';
 import {
+  DEFAULT_HEARTBEAT_MS,
+  type DirectoryEvent,
+  type DirectorySubscription,
+  DirectoryWatcherRegistry,
+} from './events.ts';
+import {
   type DirectoryEntry,
   type EntryKind,
   FsAccessError,
+  parseDecodedPath,
   parseRequestPath,
   type ResolvedTarget,
   RootAccess,
@@ -19,12 +26,15 @@ export const STATIC_PREFIX = '/_assets/';
 const RESERVED_STATIC_SEGMENT = '_assets';
 const RESERVED_API_SEGMENT = '_api';
 const API_CONFIG_SEGMENT = 'config';
+const API_EVENTS_SEGMENT = 'events';
 const API_ZIP_SEGMENT = 'zip';
 
 export interface HttpAppOptions {
   rootDir: string;
   webDir: string;
   runtimeConfig?: RuntimeConfig;
+  eventRegistry?: DirectoryWatcherRegistry;
+  eventHeartbeatMs?: number;
 }
 
 export interface HttpApp {
@@ -193,13 +203,100 @@ function loadShellHtml(webAccess: RootAccess): string {
   }
 }
 
-function methodNotAllowed(): Response {
+function methodNotAllowed(allow = 'GET, HEAD'): Response {
   const headers = new Headers({
     'content-type': 'text/plain; charset=utf-8',
     'x-content-type-options': 'nosniff',
   });
-  headers.set('allow', 'GET, HEAD');
+  headers.set('allow', allow);
   return new Response('405 Method Not Allowed\n', { status: 405, headers });
+}
+
+function createEventStreamResponse(
+  request: Request,
+  registry: DirectoryWatcherRegistry,
+  directoryPath: string,
+  heartbeatMs: number,
+): Response {
+  const encoder = new TextEncoder();
+  let forward: ((event: DirectoryEvent) => void) | undefined;
+  // Subscribe before returning the 200 response so a vanished directory
+  // produces a normal error status instead of a broken stream.
+  const subscription: DirectorySubscription = registry.subscribe(directoryPath, (event) => {
+    forward?.(event);
+  });
+
+  let controllerRef: ReadableStreamDefaultController<Uint8Array> | undefined;
+  let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let closed = false;
+
+  const cleanup = (): void => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    if (heartbeat !== undefined) {
+      clearInterval(heartbeat);
+      heartbeat = undefined;
+    }
+    request.signal.removeEventListener('abort', cleanup);
+    subscription.close();
+    forward = undefined;
+    if (controllerRef !== undefined) {
+      try {
+        controllerRef.close();
+      } catch {
+        // The stream may already be closed or errored by the consumer.
+      }
+      controllerRef = undefined;
+    }
+  };
+
+  const send = (chunk: string): void => {
+    if (closed || controllerRef === undefined) {
+      return;
+    }
+    try {
+      controllerRef.enqueue(encoder.encode(chunk));
+    } catch {
+      cleanup();
+    }
+  };
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controllerRef = controller;
+      request.signal.addEventListener('abort', cleanup, { once: true });
+      if (request.signal.aborted) {
+        cleanup();
+        return;
+      }
+      send('event: ready\ndata: {}\n\n');
+      forward = (event) => {
+        send(`event: ${event.type}\ndata: {}\n\n`);
+      };
+      heartbeat = setInterval(() => {
+        send(': heartbeat\n\n');
+      }, heartbeatMs);
+    },
+    cancel() {
+      cleanup();
+    },
+  });
+
+  const headers = new Headers({
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-accel-buffering': 'no',
+    'x-content-type-options': 'nosniff',
+  });
+
+  try {
+    return new Response(stream, { status: 200, headers });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
 }
 
 async function handleApiRequest(
@@ -208,6 +305,8 @@ async function handleApiRequest(
   method: string,
   rootAccess: RootAccess,
   runtimeConfig: RuntimeConfig,
+  eventRegistry: DirectoryWatcherRegistry,
+  heartbeatMs: number,
 ): Promise<Response> {
   if (apiSegments[0] === API_CONFIG_SEGMENT && apiSegments.length === 1) {
     if (method !== 'GET' && method !== 'HEAD') {
@@ -215,6 +314,31 @@ async function handleApiRequest(
     }
     const { displayRoot } = runtimeConfig.getSnapshot();
     return jsonResponse(200, JSON.stringify({ hostPath: displayRoot }), method);
+  }
+
+  if (apiSegments[0] === API_EVENTS_SEGMENT && apiSegments.length === 1) {
+    if (method !== 'GET') {
+      return methodNotAllowed('GET');
+    }
+    try {
+      const dir = new URL(request.url).searchParams.get('dir');
+      if (dir === null || dir.length === 0) {
+        throw new FsAccessError(
+          400,
+          'invalid-events-request',
+          'Event request requires a dir parameter.',
+        );
+      }
+      const directory = rootAccess.resolveSegments(
+        parseDecodedPath(dir.startsWith('/') ? dir : `/${dir}`),
+      );
+      if (directory.kind !== 'directory') {
+        throw new FsAccessError(400, 'not-a-directory', 'Event directory must be a directory.');
+      }
+      return createEventStreamResponse(request, eventRegistry, directory.absolutePath, heartbeatMs);
+    } catch (error) {
+      return errorResponse(error, method);
+    }
   }
 
   if (apiSegments[0] === API_ZIP_SEGMENT && apiSegments.length === 1) {
@@ -283,6 +407,8 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
   const rootAccess = new RootAccess(options.rootDir);
   const webAccess = new RootAccess(options.webDir);
   const runtimeConfig = options.runtimeConfig ?? createRuntimeConfig();
+  const eventRegistry = options.eventRegistry ?? new DirectoryWatcherRegistry();
+  const heartbeatMs = options.eventHeartbeatMs ?? DEFAULT_HEARTBEAT_MS;
 
   async function handle(request: Request): Promise<Response> {
     const method = request.method.toUpperCase();
@@ -299,7 +425,15 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     }
 
     if (segments[0] === RESERVED_API_SEGMENT) {
-      return await handleApiRequest(segments.slice(1), request, method, rootAccess, runtimeConfig);
+      return await handleApiRequest(
+        segments.slice(1),
+        request,
+        method,
+        rootAccess,
+        runtimeConfig,
+        eventRegistry,
+        heartbeatMs,
+      );
     }
 
     if (segments[0] === RESERVED_STATIC_SEGMENT) {
