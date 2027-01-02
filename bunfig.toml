@@ -1,0 +1,5 @@
+# flatpak-builder output under build/ contains symlinks pointing at /run (and
+# /run/host -> /). Bun's test discovery follows symlinks, which can walk the
+# host filesystem and consume multiple gigabytes of RAM. Skip generated output.
+[test]
+pathIgnorePatterns = ["build/**"]
