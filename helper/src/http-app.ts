@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { classifyContent } from './content-types.ts';
 import {
   type DirectoryEntry,
   type EntryKind,
@@ -107,7 +108,11 @@ function acceptsJson(request: Request): boolean {
   });
 }
 
-export function contentDisposition(filename: string): string {
+export function contentDisposition(
+  filename: string,
+  mode: 'inline' | 'attachment' = 'attachment',
+): string {
+  const dispositionType = mode === 'inline' ? 'inline' : 'attachment';
   let fallback = '';
   for (const character of filename) {
     const codePoint = character.codePointAt(0) ?? 0;
@@ -124,7 +129,7 @@ export function contentDisposition(filename: string): string {
     return `%${character.charCodeAt(0).toString(16).toUpperCase()}`;
   });
 
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
+  return `${dispositionType}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
 function textResponse(
@@ -226,16 +231,21 @@ function serveFile(
   target: ResolvedTarget,
   method: string,
   filename: string,
-  asAttachment: boolean,
+  disposition: 'inline' | 'attachment' | false,
 ): Response {
   const file = Bun.file(target.absolutePath);
+  const classified = classifyContent(filename);
+  const contentType = classified.contentType || file.type || 'application/octet-stream';
   const headers = new Headers({
-    'content-type': file.type || 'application/octet-stream',
+    'content-type': contentType,
     'content-length': String(target.size),
     'x-content-type-options': 'nosniff',
   });
-  if (asAttachment) {
-    headers.set('content-disposition', contentDisposition(filename));
+  if (disposition === 'inline' || disposition === 'attachment') {
+    headers.set('content-disposition', contentDisposition(filename, disposition));
+    if (disposition === 'inline' && contentType.startsWith('text/')) {
+      headers.set('content-security-policy', "default-src 'none'; style-src 'unsafe-inline'");
+    }
   }
 
   if (method === 'HEAD') {
@@ -307,7 +317,11 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
         return htmlResponse(200, loadShellHtml(webAccess), method);
       }
       const filename = segments[segments.length - 1] ?? path.basename(target.absolutePath);
-      return serveFile(target, method, filename, true);
+      const url = new URL(request.url);
+      const forceDownload = url.searchParams.get('download') === '1';
+      const classified = classifyContent(filename);
+      const disposition = forceDownload || !classified.inlineSafe ? 'attachment' : 'inline';
+      return serveFile(target, method, filename, disposition);
     } catch (error) {
       return errorResponse(error, method);
     }
