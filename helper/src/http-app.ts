@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { createZipStream, resolveArchiveRequest } from './archive.ts';
 import { classifyContent } from './content-types.ts';
 import {
   type DirectoryEntry,
@@ -18,6 +19,7 @@ export const STATIC_PREFIX = '/_assets/';
 const RESERVED_STATIC_SEGMENT = '_assets';
 const RESERVED_API_SEGMENT = '_api';
 const API_CONFIG_SEGMENT = 'config';
+const API_ZIP_SEGMENT = 'zip';
 
 export interface HttpAppOptions {
   rootDir: string;
@@ -200,17 +202,40 @@ function methodNotAllowed(): Response {
   return new Response('405 Method Not Allowed\n', { status: 405, headers });
 }
 
-function handleApiRequest(
+async function handleApiRequest(
   apiSegments: readonly string[],
+  request: Request,
   method: string,
+  rootAccess: RootAccess,
   runtimeConfig: RuntimeConfig,
-): Response {
+): Promise<Response> {
   if (apiSegments[0] === API_CONFIG_SEGMENT && apiSegments.length === 1) {
     if (method !== 'GET' && method !== 'HEAD') {
       return methodNotAllowed();
     }
     const { displayRoot } = runtimeConfig.getSnapshot();
     return jsonResponse(200, JSON.stringify({ hostPath: displayRoot }), method);
+  }
+
+  if (apiSegments[0] === API_ZIP_SEGMENT && apiSegments.length === 1) {
+    if (method !== 'GET' && method !== 'HEAD') {
+      return methodNotAllowed();
+    }
+    try {
+      const plan = resolveArchiveRequest(rootAccess, new URL(request.url));
+      const headers = new Headers({
+        'content-type': 'application/zip',
+        'content-disposition': contentDisposition(plan.filename, 'attachment'),
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      });
+      if (method === 'HEAD') {
+        return new Response(null, { status: 200, headers });
+      }
+      return new Response(createZipStream(plan.files), { status: 200, headers });
+    } catch (error) {
+      return errorResponse(error, method);
+    }
   }
 
   return textResponse(404, '404 not-found\n', method);
@@ -274,7 +299,7 @@ export function createHttpApp(options: HttpAppOptions): HttpApp {
     }
 
     if (segments[0] === RESERVED_API_SEGMENT) {
-      return handleApiRequest(segments.slice(1), method, runtimeConfig);
+      return await handleApiRequest(segments.slice(1), request, method, rootAccess, runtimeConfig);
     }
 
     if (segments[0] === RESERVED_STATIC_SEGMENT) {

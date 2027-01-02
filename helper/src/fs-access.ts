@@ -30,6 +30,11 @@ export interface DirectoryEntry {
   size: number;
 }
 
+export interface ResolvedDirectoryEntry {
+  name: string;
+  target: ResolvedTarget;
+}
+
 function errorCode(error: unknown): string | undefined {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const code = (error as { code?: unknown }).code;
@@ -63,26 +68,12 @@ function validateSegments(segments: readonly string[]): void {
   }
 }
 
-export function parseRequestPath(rawPath: string): string[] {
-  if (typeof rawPath !== 'string' || !rawPath.startsWith('/')) {
+export function parseDecodedPath(decoded: string): string[] {
+  if (typeof decoded !== 'string' || !decoded.startsWith('/')) {
     throw new FsAccessError(400, 'invalid-path', 'Request path must start with "/".');
   }
-  if (rawPath.includes('\0')) {
-    throw new FsAccessError(400, 'invalid-path', 'Request path contains a NUL byte.');
-  }
-
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(rawPath);
-  } catch {
-    throw new FsAccessError(400, 'invalid-path', 'Request path contains invalid percent-encoding.');
-  }
-
   if (decoded.includes('\0')) {
     throw new FsAccessError(400, 'invalid-path', 'Request path contains a NUL byte.');
-  }
-  if (!decoded.startsWith('/')) {
-    throw new FsAccessError(400, 'invalid-path', 'Request path must start with "/".');
   }
   if (decoded.startsWith('//')) {
     throw new FsAccessError(400, 'absolute-path', 'Absolute paths are not allowed.');
@@ -95,6 +86,16 @@ export function parseRequestPath(rawPath: string): string[] {
 
   validateSegments(segments);
   return segments;
+}
+
+export function parseRequestPath(rawPath: string): string[] {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(rawPath);
+  } catch {
+    throw new FsAccessError(400, 'invalid-path', 'Request path contains invalid percent-encoding.');
+  }
+  return parseDecodedPath(decoded);
 }
 
 export function canonicalizeRoot(rootDir: string): string {
@@ -210,7 +211,7 @@ export class RootAccess {
     return resolveCandidate(this.canonicalRoot, path.join(this.canonicalRoot, ...segments));
   }
 
-  listDirectory(directory: ResolvedTarget): DirectoryEntry[] {
+  listDirectoryEntries(directory: ResolvedTarget): ResolvedDirectoryEntry[] {
     if (directory.kind !== 'directory') {
       throw new FsAccessError(400, 'not-a-directory', 'Requested path is not a directory.');
     }
@@ -229,7 +230,7 @@ export class RootAccess {
       throw new FsAccessError(500, 'filesystem-error', 'Could not read the requested directory.');
     }
 
-    const entries: DirectoryEntry[] = [];
+    const entries: ResolvedDirectoryEntry[] = [];
     for (const dirent of dirents) {
       if (dirent.name.startsWith('.')) {
         continue;
@@ -248,16 +249,12 @@ export class RootAccess {
         throw error;
       }
 
-      entries.push({
-        name: dirent.name,
-        kind: target.kind,
-        size: target.kind === 'file' ? target.size : 0,
-      });
+      entries.push({ name: dirent.name, target });
     }
 
     entries.sort((left, right) => {
-      if (left.kind !== right.kind) {
-        return left.kind === 'directory' ? -1 : 1;
+      if (left.target.kind !== right.target.kind) {
+        return left.target.kind === 'directory' ? -1 : 1;
       }
       if (left.name < right.name) {
         return -1;
@@ -269,5 +266,13 @@ export class RootAccess {
     });
 
     return entries;
+  }
+
+  listDirectory(directory: ResolvedTarget): DirectoryEntry[] {
+    return this.listDirectoryEntries(directory).map(({ name, target }) => ({
+      name,
+      kind: target.kind,
+      size: target.kind === 'file' ? target.size : 0,
+    }));
   }
 }
