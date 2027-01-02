@@ -14,10 +14,10 @@
 
 ## 3. Streamed folder and selection ZIP archives
 
-- [ ] 3.1 Add `helper/src/archive.ts` implementing a streaming store-method ZIP writer with CRC32, local file headers, bit-3 data descriptors, central directory, EOCD, and the UTF-8 flag for non-ASCII entry names.
-- [ ] 3.2 Add archive request parsing for `dir` plus repeated `entry` query parameters; resolve and validate every target through `RootAccess` before writing the response; derive `<folder>.zip` for one folder and `quick-files.zip` for a multi-selection.
-- [ ] 3.3 Implement the recursive walker with dotfile exclusion, escaping-symlink skip, canonical-directory loop protection, and internal-symlink handling; wire `GET /_api/zip` to stream `application/zip` with attachment filename and `Cache-Control: no-store`.
-- [ ] 3.4 Add helper tests that download a folder and verify structure/bytes with a ZIP reader, download a multi-selection, exclude hidden/escaping entries, reject traversal/missing targets before streaming, and allow ZIP while write access is disabled.
+- [x] 3.1 Add `helper/src/archive.ts` implementing a streaming store-method ZIP writer with CRC32, local file headers, bit-3 data descriptors, central directory, EOCD, and the UTF-8 flag for non-ASCII entry names.
+- [x] 3.2 Add archive request parsing for `dir` plus repeated `entry` query parameters; resolve and validate every target through `RootAccess` before writing the response; derive `<folder>.zip` for one folder and `quick-files.zip` for a multi-selection.
+- [x] 3.3 Implement the recursive walker with dotfile exclusion, escaping-symlink skip, canonical-directory loop protection, and internal-symlink handling; wire `GET /_api/zip` to stream `application/zip` with attachment filename and `Cache-Control: no-store`.
+- [x] 3.4 Add helper tests that download a folder and verify structure/bytes with a ZIP reader, download a multi-selection, exclude hidden/escaping entries, reject traversal/missing targets before streaming, and allow ZIP while write access is disabled.
 
 ## 4. Live directory events over SSE
 
