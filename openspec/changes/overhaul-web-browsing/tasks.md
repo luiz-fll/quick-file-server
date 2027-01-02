@@ -32,10 +32,10 @@
 
 ## 6. Web data layer and pure logic
 
-- [ ] 6.1 Extend `helper/web/src/api.ts` with `fetchConfig()`, a `downloadUrl(path)` helper, a `zipArchiveUrl(dir, entries)` builder, and an `openDirectoryEvents(path)` EventSource factory with typed config/listing responses.
-- [ ] 6.2 Add `helper/web/src/icons.ts` mapping extension/MIME/category to a bundled icon key with generic category/file fallbacks; add `tests/helper/web-icons.test.ts`.
-- [ ] 6.3 Add pure `helper/web/src/selection.ts` (toggle, modifier/range selection, clear, selected paths, reset on navigation) and keep archive URL building pure; add `tests/helper/web-selection.test.ts` and archive-builder tests.
-- [ ] 6.4 Keep `icons.ts`, `selection.ts`, and archive helpers free of DOM and `import.meta.env` usage so the root TypeScript project can typecheck their Bun tests.
+- [x] 6.1 Extend `helper/web/src/api.ts` with `fetchConfig()`, a `downloadUrl(path)` helper, a `zipArchiveUrl(dir, entries)` builder, and an `openDirectoryEvents(path)` EventSource factory with typed config/listing responses.
+- [x] 6.2 Add `helper/web/src/icons.ts` mapping extension/MIME/category to a bundled icon key with generic category/file fallbacks; add `tests/helper/web-icons.test.ts`.
+- [x] 6.3 Add pure `helper/web/src/selection.ts` (toggle, modifier/range selection, clear, selected paths, reset on navigation) and keep archive URL building pure; add `tests/helper/web-selection.test.ts` and archive-builder tests.
+- [x] 6.4 Keep `icons.ts`, `selection.ts`, and archive helpers free of DOM and `import.meta.env` usage so the root TypeScript project can typecheck their Bun tests.
 
 ## 7. React UI overhaul
 
