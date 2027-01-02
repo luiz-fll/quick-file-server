@@ -15,6 +15,11 @@
       The application displays the access URLs, a QR code for quick access from phones, and an
       optional human-readable .local alias published through Avahi when available.
     </p>
+    <p>
+      This project was heavily vibe-coded and is primarily a pet project for learning agentic
+      coding workflows with OpenCode. It is provided as-is, without warranty, and is intended
+      for use on trusted local networks only.
+    </p>
     <ul>
       <li>Existing files and folders stay read-only to clients</li>
       <li>Upload name conflicts are automatically renamed instead of overwritten</li>

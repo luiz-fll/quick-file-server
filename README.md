@@ -2,6 +2,8 @@
 
 Quick File Server is a GNOME desktop application for sharing a folder with other devices on the local network over HTTP. The host selects a folder, starts the server, and shows the access URLs, a QR code, and an optional human-readable `.local` alias. Clients only need a web browser to browse, download, and upload files.
 
+> **Disclaimer:** This project was heavily vibe-coded and is primarily a pet project for learning agentic coding workflows with [OpenCode](https://opencode.ai). It is provided as-is, without warranty, and is intended for use on trusted local networks only.
+
 > **Status:** early development. The behavior is specified in [OpenSpec](openspec/changes/archive/2026-12-26-add-http-file-server/proposal.md).
 
 ## Capabilities
