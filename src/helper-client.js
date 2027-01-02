@@ -37,8 +37,12 @@ function parseAddressEntry(entry) {
   return address;
 }
 
-export function buildHelperArgs({ helperPath, rootDir, port, webDir }) {
-  return [helperPath, '--root', rootDir, '--port', String(port), '--web-dir', webDir];
+export function buildHelperArgs({ helperPath, rootDir, port, webDir, displayRoot }) {
+  const args = [helperPath, '--root', rootDir, '--port', String(port), '--web-dir', webDir];
+  if (typeof displayRoot === 'string' && displayRoot.length > 0) {
+    args.push('--display-root', displayRoot);
+  }
+  return args;
 }
 
 export function parseHelperLine(line) {
@@ -113,6 +117,19 @@ export function parseHelperLine(line) {
       addresses.push(address);
     }
     return { type: 'addresses', id: parsed.id, addresses };
+  }
+
+  if (parsed.type === 'configured') {
+    if (parsed.id !== undefined && !isValidRequestId(parsed.id)) {
+      return {
+        type: 'invalid',
+        message: `Helper sent a configured response with an invalid id: ${trimmed}`,
+      };
+    }
+    return {
+      type: 'configured',
+      ...(parsed.id !== undefined ? { id: parsed.id } : {}),
+    };
   }
 
   return { type: 'invalid', message: `Unknown helper message: ${trimmed}` };
@@ -371,7 +388,7 @@ export class HelperClient {
     return this._stderr;
   }
 
-  start({ rootDir, port }) {
+  start({ rootDir, port, displayRoot }) {
     if (this._destroyed) {
       return false;
     }
@@ -391,6 +408,7 @@ export class HelperClient {
       rootDir,
       port,
       webDir: this._webDir,
+      displayRoot,
     });
 
     let handle;
@@ -466,6 +484,62 @@ export class HelperClient {
         this._pendingRequests.delete(id);
         reject(
           createRequestError('helper-io-error', 'Could not send address request to the helper.'),
+        );
+      }
+    });
+  }
+
+  configure({ displayRoot } = {}) {
+    if (this._destroyed) {
+      return Promise.reject(
+        createRequestError('helper-destroyed', 'The helper client has been destroyed.'),
+      );
+    }
+    if (this._state !== 'running') {
+      return Promise.reject(
+        createRequestError('helper-not-running', 'The helper process is not ready.'),
+      );
+    }
+    const handle = this._process;
+    if (!handle || typeof handle.writeLine !== 'function') {
+      return Promise.reject(
+        createRequestError('helper-io-error', 'Could not send a request to the helper process.'),
+      );
+    }
+
+    const id = this._nextRequestId;
+    this._nextRequestId += 1;
+    const request = { type: 'configure', id };
+    if (displayRoot !== undefined) {
+      request.displayRoot = displayRoot;
+    }
+    const line = JSON.stringify(request);
+
+    return new Promise((resolve, reject) => {
+      const pending = { resolve, reject };
+      this._pendingRequests.set(id, pending);
+
+      let wrote = false;
+      try {
+        wrote = handle.writeLine(line);
+      } catch (error) {
+        wrote = false;
+        if (this._pendingRequests.get(id) === pending) {
+          this._pendingRequests.delete(id);
+          reject(
+            createRequestError(
+              'helper-io-error',
+              `Could not send configure request to the helper: ${describeError(error)}`,
+            ),
+          );
+        }
+        return;
+      }
+
+      if (wrote === false && this._pendingRequests.get(id) === pending) {
+        this._pendingRequests.delete(id);
+        reject(
+          createRequestError('helper-io-error', 'Could not send configure request to the helper.'),
         );
       }
     });
@@ -568,6 +642,16 @@ export class HelperClient {
       }
       this._pendingRequests.delete(message.id);
       pending.resolve(message.addresses);
+      return;
+    }
+
+    if (message.type === 'configured') {
+      const pending = this._pendingRequests.get(message.id);
+      if (!pending) {
+        return;
+      }
+      this._pendingRequests.delete(message.id);
+      pending.resolve(undefined);
       return;
     }
 

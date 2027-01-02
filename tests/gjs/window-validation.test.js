@@ -306,7 +306,7 @@ test('window ignores stale folder resolution results', async () => {
   assertEqual(folderWindow._folderPathLabel.text, secondHostPath);
 });
 
-test('window starts the helper with the accessible folder path rather than the display path', () => {
+test('window starts the helper with the resolved host path when available', () => {
   const currentDir = GLib.get_current_dir();
   const starts = [];
   const appliedStates = [];
@@ -314,6 +314,7 @@ test('window starts the helper with the accessible folder path rather than the d
     _state: 'idle',
     _folderPath: currentDir,
     _folderDisplayPath: '/mnt/data/Shared',
+    _folderHostPath: '/mnt/data/Shared',
     _portEntry: { get_text: () => '9000' },
     _helperClient: {
       start(input) {
@@ -334,7 +335,184 @@ test('window starts the helper with the accessible folder path rather than the d
 
   QuickFileServerWindow.prototype._startServer.call(fakeWindow);
 
-  assertDeepEqual(starts, [{ rootDir: currentDir, port: 9000 }]);
+  assertDeepEqual(starts, [{ rootDir: currentDir, port: 9000, displayRoot: '/mnt/data/Shared' }]);
   assertDeepEqual(appliedStates, [{ state: 'starting', status: 'Starting server…' }]);
   assertEqual(fakeWindow._folderPath, currentDir);
+});
+
+test('window starts the helper without displayRoot when host path is not resolved', () => {
+  const currentDir = GLib.get_current_dir();
+  const starts = [];
+  const appliedStates = [];
+  const fakeWindow = {
+    _state: 'idle',
+    _folderPath: currentDir,
+    _folderDisplayPath: 'Resolving folder path…',
+    _folderHostPath: null,
+    _portEntry: { get_text: () => '9000' },
+    _helperClient: {
+      start(input) {
+        starts.push(input);
+        return true;
+      },
+    },
+    _runningPort: null,
+    _addresses: [{ address: '192.168.1.20', family: 'IPv4' }],
+    _applyState(state, options) {
+      this._state = state;
+      appliedStates.push({ state, ...options });
+    },
+    _setError(code, message) {
+      throw new Error(`Unexpected error ${code}: ${message}`);
+    },
+  };
+
+  QuickFileServerWindow.prototype._startServer.call(fakeWindow);
+
+  assertDeepEqual(starts, [{ rootDir: currentDir, port: 9000, displayRoot: null }]);
+  assertDeepEqual(appliedStates, [{ state: 'starting', status: 'Starting server…' }]);
+});
+
+test('window sends configure update when host path resolves while server is running', async () => {
+  const currentDir = GLib.get_current_dir();
+  const configureCalls = [];
+  const fakeWindow = {
+    _state: 'running',
+    _folderPath: currentDir,
+    _folderHostPath: null,
+    _folderDisplayPath: 'Resolving folder path…',
+    _folderPathLabel: createFakeFolderLabel(),
+    _isCurrentFolderRequest: QuickFileServerWindow.prototype._isCurrentFolderRequest,
+    _renderFolderPathLabel: QuickFileServerWindow.prototype._renderFolderPathLabel,
+    _helperClient: {
+      configure(input) {
+        configureCalls.push(input);
+        return Promise.resolve();
+      },
+    },
+  };
+
+  // Apply a resolution with a host path
+  QuickFileServerWindow.prototype._applyFolderResolution.call(fakeWindow, {
+    portalPath: currentDir,
+    hostPath: '/mnt/data/Shared',
+    displayPath: '/mnt/data/Shared',
+    tooltip: '/mnt/data/Shared',
+    isPortalPath: true,
+    resolved: true,
+    error: null,
+  });
+
+  await settle();
+
+  assertDeepEqual(configureCalls, [{ displayRoot: '/mnt/data/Shared' }]);
+  assertEqual(fakeWindow._folderHostPath, '/mnt/data/Shared');
+});
+
+test('window does not send configure update when resolution fails (no host path)', async () => {
+  const currentDir = GLib.get_current_dir();
+  const configureCalls = [];
+  const fakeWindow = {
+    _state: 'running',
+    _folderPath: currentDir,
+    _folderHostPath: null,
+    _folderDisplayPath: 'Resolving folder path…',
+    _folderPathLabel: createFakeFolderLabel(),
+    _isCurrentFolderRequest: QuickFileServerWindow.prototype._isCurrentFolderRequest,
+    _renderFolderPathLabel: QuickFileServerWindow.prototype._renderFolderPathLabel,
+    _helperClient: {
+      configure(input) {
+        configureCalls.push(input);
+        return Promise.resolve();
+      },
+    },
+  };
+
+  // Apply a resolution that fails (no host path)
+  QuickFileServerWindow.prototype._applyFolderResolution.call(fakeWindow, {
+    portalPath: currentDir,
+    hostPath: null,
+    displayPath: currentDir,
+    tooltip: currentDir,
+    isPortalPath: false,
+    resolved: true,
+    error: null,
+  });
+
+  await settle();
+
+  assertDeepEqual(configureCalls, []);
+  assertEqual(fakeWindow._folderHostPath, null);
+});
+
+test('window does not send configure update when helper is not running', async () => {
+  const currentDir = GLib.get_current_dir();
+  const configureCalls = [];
+  const fakeWindow = {
+    _state: 'idle',
+    _folderPath: currentDir,
+    _folderHostPath: null,
+    _folderDisplayPath: 'Resolving folder path…',
+    _folderPathLabel: createFakeFolderLabel(),
+    _isCurrentFolderRequest: QuickFileServerWindow.prototype._isCurrentFolderRequest,
+    _renderFolderPathLabel: QuickFileServerWindow.prototype._renderFolderPathLabel,
+    _helperClient: {
+      configure(input) {
+        configureCalls.push(input);
+        return Promise.resolve();
+      },
+    },
+  };
+
+  // Apply a resolution with a host path
+  QuickFileServerWindow.prototype._applyFolderResolution.call(fakeWindow, {
+    portalPath: currentDir,
+    hostPath: '/mnt/data/Shared',
+    displayPath: '/mnt/data/Shared',
+    tooltip: '/mnt/data/Shared',
+    isPortalPath: true,
+    resolved: true,
+    error: null,
+  });
+
+  await settle();
+
+  assertDeepEqual(configureCalls, []);
+  assertEqual(fakeWindow._folderHostPath, '/mnt/data/Shared');
+});
+
+test('window does not send duplicate configure for same host path', async () => {
+  const currentDir = GLib.get_current_dir();
+  const configureCalls = [];
+  const fakeWindow = {
+    _state: 'running',
+    _folderPath: currentDir,
+    _folderHostPath: '/mnt/data/Shared',
+    _folderDisplayPath: '/mnt/data/Shared',
+    _folderPathLabel: createFakeFolderLabel(),
+    _isCurrentFolderRequest: QuickFileServerWindow.prototype._isCurrentFolderRequest,
+    _renderFolderPathLabel: QuickFileServerWindow.prototype._renderFolderPathLabel,
+    _helperClient: {
+      configure(input) {
+        configureCalls.push(input);
+        return Promise.resolve();
+      },
+    },
+  };
+
+  // Apply the same resolution again
+  QuickFileServerWindow.prototype._applyFolderResolution.call(fakeWindow, {
+    portalPath: currentDir,
+    hostPath: '/mnt/data/Shared',
+    displayPath: '/mnt/data/Shared',
+    tooltip: '/mnt/data/Shared',
+    isPortalPath: true,
+    resolved: true,
+    error: null,
+  });
+
+  await settle();
+
+  assertDeepEqual(configureCalls, []);
+  assertEqual(fakeWindow._folderHostPath, '/mnt/data/Shared');
 });
