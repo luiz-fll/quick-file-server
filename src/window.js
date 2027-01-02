@@ -492,12 +492,26 @@ export class QuickFileServerWindow {
     ) {
       next = createFolderPathFallback(this._folderPath);
     }
+    const previousHostPath = this._folderHostPath;
     this._folderHostPath =
       typeof next.hostPath === 'string' && next.hostPath.length > 0 ? next.hostPath : null;
     this._folderDisplayPath = next.displayPath;
     this._folderTooltipText =
       typeof next.tooltip === 'string' && next.tooltip.length > 0 ? next.tooltip : next.displayPath;
     this._renderFolderPathLabel();
+
+    if (
+      this._folderHostPath !== null &&
+      this._folderHostPath !== previousHostPath &&
+      this._state === 'running' &&
+      this._helperClient &&
+      typeof this._helperClient.configure === 'function'
+    ) {
+      this._helperClient.configure({ displayRoot: this._folderHostPath }).catch(() => {
+        // Ignore configure failures; the helper may have stopped or the request may have been
+        // superseded. The host path will be included in the next server start.
+      });
+    }
   }
 
   _renderFolderPathLabel() {
@@ -545,6 +559,7 @@ export class QuickFileServerWindow {
     const started = this._helperClient.start({
       rootDir: this._folderPath,
       port: portResult.port,
+      displayRoot: this._folderHostPath,
     });
     if (!started && this._state === 'starting') {
       this._setError('helper-start-failed', 'Could not start the helper process.');

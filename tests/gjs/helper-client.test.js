@@ -158,6 +158,68 @@ test('buildHelperArgs produces the helper command line', () => {
   );
 });
 
+test('buildHelperArgs includes --display-root when provided', () => {
+  assertDeepEqual(
+    buildHelperArgs({
+      helperPath: '/app/build/quick-file-server-helper',
+      rootDir: '/home/user/Shared',
+      port: 9000,
+      webDir: '/app/helper/web/dist',
+      displayRoot: '/mnt/data/Shared',
+    }),
+    [
+      '/app/build/quick-file-server-helper',
+      '--root',
+      '/home/user/Shared',
+      '--port',
+      '9000',
+      '--web-dir',
+      '/app/helper/web/dist',
+      '--display-root',
+      '/mnt/data/Shared',
+    ],
+  );
+});
+
+test('buildHelperArgs omits --display-root when empty or null', () => {
+  assertDeepEqual(
+    buildHelperArgs({
+      helperPath: '/app/build/quick-file-server-helper',
+      rootDir: '/home/user/Shared',
+      port: 9000,
+      webDir: '/app/helper/web/dist',
+      displayRoot: '',
+    }),
+    [
+      '/app/build/quick-file-server-helper',
+      '--root',
+      '/home/user/Shared',
+      '--port',
+      '9000',
+      '--web-dir',
+      '/app/helper/web/dist',
+    ],
+  );
+  assertDeepEqual(
+    buildHelperArgs({
+      helperPath: '/app/build/quick-file-server-helper',
+      rootDir: '/home/user/Shared',
+      port: 9000,
+      webDir: '/app/helper/web/dist',
+      displayRoot: null,
+    }),
+    [
+      '/app/build/quick-file-server-helper',
+      '--root',
+      '/home/user/Shared',
+      '--port',
+      '9000',
+      '--web-dir',
+      '/app/helper/web/dist',
+    ],
+  );
+});
+
 test('describeExitFailure reports exit status, signals, and stderr', () => {
   const withStderr = describeExitFailure(
     { exited: true, exitStatus: 2, signaled: false },
@@ -216,6 +278,101 @@ test('HelperClient starts, becomes ready, stops, and cleans up', () => {
   assertEqual(processes[0].calls.dispose, 1);
   assertEqual(timers.size, 0);
   assertDeepEqual(events.states, ['starting', 'running', 'stopping', 'idle']);
+});
+
+test('HelperClient.start passes displayRoot to the helper', () => {
+  const { client, processes } = createTestClient();
+
+  assertEqual(
+    client.start({ rootDir: '/srv/share', port: 9000, displayRoot: '/mnt/data/Shared' }),
+    true,
+  );
+  assertEqual(processes.length, 1);
+  assertDeepEqual(processes[0].args, [
+    '/app/build/quick-file-server-helper',
+    '--root',
+    '/srv/share',
+    '--port',
+    '9000',
+    '--web-dir',
+    '/app/helper/web/dist',
+    '--display-root',
+    '/mnt/data/Shared',
+  ]);
+});
+
+test('HelperClient.configure sends a configure request and resolves on response', async () => {
+  const { client, processes } = createTestClient();
+  client.start({ rootDir: '/srv/share', port: 9000 });
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":9000}');
+
+  const promise = client.configure({ displayRoot: '/mnt/data/Shared' });
+  assertDeepEqual(
+    processes[0].writes.map((line) => JSON.parse(line)),
+    [{ type: 'configure', id: 1, displayRoot: '/mnt/data/Shared' }],
+  );
+
+  processes[0].handlers.onStdoutLine('{"type":"configured","id":1}');
+  await promise;
+
+  assertEqual(processes[0].writes.length, 1);
+});
+
+test('HelperClient.configure clears displayRoot when null is passed', async () => {
+  const { client, processes } = createTestClient();
+  client.start({ rootDir: '/srv/share', port: 9000 });
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":9000}');
+
+  const promise = client.configure({ displayRoot: null });
+  assertDeepEqual(
+    processes[0].writes.map((line) => JSON.parse(line)),
+    [{ type: 'configure', id: 1, displayRoot: null }],
+  );
+
+  processes[0].handlers.onStdoutLine('{"type":"configured","id":1}');
+  await promise;
+});
+
+test('HelperClient.configure omits displayRoot when undefined', async () => {
+  const { client, processes } = createTestClient();
+  client.start({ rootDir: '/srv/share', port: 9000 });
+  processes[0].handlers.onStdoutLine('{"type":"ready","port":9000}');
+
+  const promise = client.configure({});
+  assertDeepEqual(
+    processes[0].writes.map((line) => JSON.parse(line)),
+    [{ type: 'configure', id: 1 }],
+  );
+
+  processes[0].handlers.onStdoutLine('{"type":"configured","id":1}');
+  await promise;
+});
+
+test('HelperClient.configure rejects when helper is not running', async () => {
+  const { client } = createTestClient();
+
+  let caught = null;
+  try {
+    await client.configure({ displayRoot: '/test' });
+  } catch (error) {
+    caught = error;
+  }
+  assert(caught !== null, 'Expected rejection');
+  assertEqual(caught.code, 'helper-not-running');
+});
+
+test('HelperClient.configure rejects when destroyed', async () => {
+  const { client } = createTestClient();
+  client.destroy();
+
+  let caught = null;
+  try {
+    await client.configure({ displayRoot: '/test' });
+  } catch (error) {
+    caught = error;
+  }
+  assert(caught !== null, 'Expected rejection');
+  assertEqual(caught.code, 'helper-destroyed');
 });
 
 test('HelperClient forces exit when a stopped helper does not terminate', () => {
